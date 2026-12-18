@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import importlib
 import json
 import shutil
 import sys
@@ -21,6 +22,13 @@ import streamlit.components.v1 as components
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+import src.config as _src_config
+import src.analytics as _src_analytics
+
+if not hasattr(_src_config, "save_goal_defaults"):
+    importlib.reload(_src_config)
+importlib.reload(_src_analytics)
 
 from src.analytics import (
     compute_goal_metrics,
