@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -26,7 +28,7 @@ from src.analytics import (
     compute_offer_breakdown,
     compute_persona_performance,
 )
-from src.config import load_config
+from src.config import load_config, save_goal_defaults
 from src.db import (
     VALID_OFFER_TYPES,
     VALID_STATUSES,
@@ -79,7 +81,7 @@ st.markdown(
             #000000;
     }
     .block-container {
-        padding-top: 1.15rem;
+        padding-top: 3.2rem;
         padding-bottom: 3rem;
         max-width: 1280px;
     }
@@ -191,6 +193,27 @@ st.markdown(
     .bento-lbl { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.50); }
     .bento-dot { width: 7px; height: 7px; border-radius: 999px; background: #FF1A1A; box-shadow: 0 0 8px var(--crimson-glow); }
     .bento-dot.green { background: #00D632; box-shadow: 0 0 8px var(--cash-glow); }
+    .bento-dot.amber { background: #F59E0B; box-shadow: 0 0 8px rgba(245, 158, 11, 0.45); }
+    .bento-dot.red { background: #FF1A1A; box-shadow: 0 0 8px var(--crimson-glow); }
+    .opener-wrap {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        padding: 0.75rem 0.9rem;
+        font-size: 0.85rem;
+        line-height: 1.45;
+        color: #F3F4F6;
+        white-space: pre-wrap;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+        margin-bottom: 0.3rem;
+    }
+    .opener-meta {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.68rem;
+        color: rgba(255, 255, 255, 0.48);
+        margin-bottom: 0.45rem;
+    }
     .bento-val { font-family: 'Clash Display', sans-serif; font-size: 1.38rem; font-weight: 600; color: #FFFFFF; line-height: 1.1; }
     .bento-sub { font-size: 0.72rem; color: rgba(255, 255, 255, 0.48); margin-top: 0.2rem; }
 
@@ -339,7 +362,57 @@ with sample_col:
             export_csv(DB_PATH, CSV_PATH)
             st.rerun()
 
-if m["is_behind_warning"]:
+# Collapsible Funnel Assumptions (persisted to config.yaml)
+with st.expander("⚙️ Funnel assumptions", expanded=False):
+    cur_defaults = goal_cfg.get("defaults", {})
+    with st.form("funnel_assumptions_form"):
+        fa1, fa2, fa3 = st.columns(3)
+        in_avg_deal = fa1.number_input(
+            "Average Deal Value ($)",
+            min_value=50.0,
+            step=50.0,
+            value=float(cur_defaults.get("avg_deal_size", 400.0)),
+        )
+        in_reply_pct = fa2.number_input(
+            "Reply Rate (%)",
+            min_value=1.0,
+            max_value=100.0,
+            step=1.0,
+            value=round(float(cur_defaults.get("reply_rate", 0.15)) * 100.0, 1),
+        )
+        in_r2d_pct = fa3.number_input(
+            "Reply-to-Deal Rate (%)",
+            min_value=1.0,
+            max_value=100.0,
+            step=1.0,
+            value=round(
+                float(cur_defaults.get("reply_to_deal_rate", cur_defaults.get("win_rate", 0.25))) * 100.0,
+                1,
+            ),
+        )
+        if st.form_submit_button("💾 Save Funnel Assumptions", type="primary"):
+            save_goal_defaults(
+                avg_deal_size=in_avg_deal,
+                reply_rate=in_reply_pct / 100.0,
+                reply_to_deal_rate=in_r2d_pct / 100.0,
+            )
+            st.success("Funnel assumptions saved.")
+            st.rerun()
+
+    st.caption(
+        f"Active rates: Avg Deal **${m['eff_avg_deal']:,.0f}** ({m['avg_deal_source']}) · "
+        f"Reply **{m['eff_reply_rate']*100:.1f}%** ({m['reply_rate_source']}) · "
+        f"Reply-to-Deal **{m['eff_reply_to_deal_rate']*100:.1f}%** ({m['reply_to_deal_source']})"
+    )
+    st.caption(f"Formula: {m['outreach_formula_caption']}")
+
+if m["is_getting_started"]:
+    st.info(
+        f"👋 **Getting started** ({m['days_of_data']} day(s) of data): "
+        f"Goal is **${m['goal_amount']:,.0f}** by **{m['deadline']}**. "
+        f"Log outreach and payments to build your pace trend."
+    )
+elif m["is_behind_warning"]:
     st.error(
         f"⚠️ **Behind Pace Warning:** You are **{abs(m['pace_diff_pct']):.1f}% behind** "
         f"the straight-line schedule (${m['cash_earned']:,.0f} earned vs. "
@@ -359,11 +432,23 @@ if studio_mode.startswith("⚡"):
             </div>
             <div class="gs-meta">
                 Remaining: ${m['remaining']:,.0f} · Pipeline: ${m['open_pipeline_value']:,.0f} ·
-                Target: {m['contacts_needed_per_week']:.1f} leads/wk ({m['contacted_this_week']} sent)
+                Target: {m['contacts_needed_per_week']:.1f} leads/wk ({m['contacted_this_week']} sent this week)
             </div>
         </div>
         """,
         unsafe_allow_html=True,
+    )
+    daily_target = max(0.1, m["daily_outreach_target"])
+    today_pct = min(1.0, m["contacted_today"] / daily_target)
+    st.markdown(
+        f"**Contacted today:** {m['contacted_today']} / {m['daily_outreach_target']:.1f} daily target "
+        f"({m['contacts_needed_per_week']:.1f} ÷ 5 working days)"
+    )
+    st.progress(today_pct)
+    st.caption(
+        f"Formula: {m['outreach_formula_caption']} · "
+        f"Reply {m['eff_reply_rate']*100:.0f}% ({m['reply_rate_source']}) · "
+        f"Reply-to-deal {m['eff_reply_to_deal_rate']*100:.0f}% ({m['reply_to_deal_source']})"
     )
 else:
     col_hero_l, col_hero_r = st.columns([1.55, 1], gap="medium")
@@ -392,13 +477,12 @@ else:
             unsafe_allow_html=True,
         )
 
-        rate_source = "defaults" if m["using_default_rates"] else "real rates"
         k1, k2 = st.columns(2)
         with k1:
             st.markdown(
                 f"""
                 <div class="bento">
-                    <div class="bento-top"><span class="bento-lbl">Required Pace</span><span class="bento-dot"></span></div>
+                    <div class="bento-top"><span class="bento-lbl">Required Pace</span><span class="bento-dot {m['pace_color']}"></span></div>
                     <div class="bento-val">${m['req_monthly']:,.0f}<span style="font-size:0.8rem;color:rgba(255,255,255,0.45)">/mo</span></div>
                     <div class="bento-sub">${m['req_weekly']:,.0f}/week needed</div>
                 </div>
@@ -409,9 +493,9 @@ else:
             st.markdown(
                 f"""
                 <div class="bento">
-                    <div class="bento-top"><span class="bento-lbl">Outreach Target</span><span class="bento-dot green"></span></div>
+                    <div class="bento-top"><span class="bento-lbl">Outreach Target</span><span class="bento-dot {m['outreach_color']}"></span></div>
                     <div class="bento-val">{m['contacts_needed_per_week']:.1f}<span style="font-size:0.8rem;color:rgba(255,255,255,0.45)"> /wk</span></div>
-                    <div class="bento-sub">{m['contacted_this_week']} sent this week ({rate_source})</div>
+                    <div class="bento-sub">{m['contacted_this_week']} sent this week · {m['reply_rate_source']}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -422,7 +506,7 @@ else:
             st.markdown(
                 f"""
                 <div class="bento">
-                    <div class="bento-top"><span class="bento-lbl">Pace Forecast</span><span class="bento-dot green"></span></div>
+                    <div class="bento-top"><span class="bento-lbl">Pace Forecast</span><span class="bento-dot {m['forecast_color']}"></span></div>
                     <div class="bento-val">${m['projected_total_at_pace']:,.0f}</div>
                     <div class="bento-sub">Projected by {m['deadline']}</div>
                 </div>
@@ -433,13 +517,14 @@ else:
             st.markdown(
                 f"""
                 <div class="bento">
-                    <div class="bento-top"><span class="bento-lbl">Weighted Pipeline</span><span class="bento-dot"></span></div>
+                    <div class="bento-top"><span class="bento-lbl">Weighted Pipeline</span><span class="bento-dot {m['pipeline_color']}"></span></div>
                     <div class="bento-val">${m['projected_pipeline_rev']:,.0f}</div>
-                    <div class="bento-sub">Negotiating × {m['eff_win_rate']*100:.0f}% win rate</div>
+                    <div class="bento-sub">Negotiating × {m['eff_win_rate']*100:.2f}% conv ({m['reply_to_deal_source']})</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+        st.caption(f"Formula: {m['outreach_formula_caption']}")
 
     with col_hero_r:
         fig_ring = go.Figure(
@@ -533,7 +618,7 @@ else:
         offer_df = compute_offer_breakdown(
             leads,
             remaining_goal=m["remaining"],
-            default_avg_deal=float(goal_cfg.get("defaults", {}).get("avg_deal_size", 500)),
+            default_avg_deal=m["eff_avg_deal"],
         )
         max_offer_rev = max(1.0, float(offer_df["Revenue ($)"].max())) if not offer_df.empty else 1.0
 
@@ -551,7 +636,7 @@ else:
                                 <span class="offer-won">{int(orow['Clients Won'])} won</span>
                             </div>
                             <div class="offer-money">${float(orow['Revenue ($)']):,.0f}</div>
-                            <div class="offer-detail">Avg ${float(orow['Avg Deal ($)']):,.0f} · {orow['Clients Needed to Goal']} to goal</div>
+                            <div class="offer-detail">{html.escape(str(orow['Avg Deal Label']))} · {int(orow['Clients Needed to Goal'])} deals to goal</div>
                             <div class="offer-track"><div class="offer-fill" style="width:{pct_bar:.1f}%"></div></div>
                         </div>
                         """,
@@ -597,8 +682,13 @@ with tab_leads:
             [n for n in df_all["niche"].dropna().unique().tolist() if str(n).strip()]
         )
         sel_niche = fc4.selectbox("Niche", niches)
-        search_q = fc5.text_input("Search", placeholder="Handle, notes, query...")
+        sort_by = fc5.selectbox(
+            "Sort by",
+            ["Score (high → low)", "Date added (newest)", "Date added (oldest)"],
+            index=0,
+        )
         hot_only = fc6.checkbox("🔥 Hot Leads Only", value=False)
+        search_q = st.text_input("Search", placeholder="Search handle, notes, or query...", label_visibility="collapsed")
 
         filtered_df = df_all.copy()
         if sel_platform != "All":
@@ -620,21 +710,30 @@ with tab_leads:
             )
             filtered_df = filtered_df[mask]
 
+        if sort_by == "Date added (newest)":
+            filtered_df = filtered_df.sort_values(["date_found", "id"], ascending=[False, False])
+        elif sort_by == "Date added (oldest)":
+            filtered_df = filtered_df.sort_values(["date_found", "id"], ascending=[True, True])
+        else:
+            filtered_df = filtered_df.sort_values(
+                ["score", "likely_budget_400_plus", "date_found"], ascending=[False, False, False]
+            )
+
         filtered_df = filtered_df.reset_index(drop=True)
         master_col, inspector_col = st.columns([1.35, 1], gap="medium")
 
         selected_row_pos = 0
         with master_col:
-            st.caption("Click any row below to inspect & edit it on the right:")
+            st.caption("Click any row below to inspect & edit it on the right (scrolls horizontally if needed):")
             display_cols = [
                 "id",
-                "platform",
                 "name_handle",
                 "score",
-                "offer_type",
                 "status",
                 "deal_value",
                 "amount_paid",
+                "platform",
+                "date_found",
             ]
             event = st.dataframe(
                 filtered_df[display_cols],
@@ -643,6 +742,16 @@ with tab_leads:
                 height=440,
                 on_select="rerun",
                 selection_mode="single-row",
+                column_config={
+                    "id": st.column_config.NumberColumn("ID", width="small"),
+                    "name_handle": st.column_config.TextColumn("Lead", width="medium"),
+                    "score": st.column_config.NumberColumn("Score", width="small"),
+                    "status": st.column_config.TextColumn("Status", width="small"),
+                    "deal_value": st.column_config.NumberColumn("Deal ($)", format="$%d", width="small"),
+                    "amount_paid": st.column_config.NumberColumn("Paid ($)", format="$%d", width="small"),
+                    "platform": st.column_config.TextColumn("Platform", width="small"),
+                    "date_found": st.column_config.TextColumn("Added", width="small"),
+                },
             )
             if event and event.selection and event.selection.rows:
                 selected_row_pos = event.selection.rows[0]
@@ -668,14 +777,70 @@ with tab_leads:
                     if lead_row.get("reason"):
                         st.caption(f"**Why:** {lead_row['reason']}")
 
-                    st.markdown("**Opening Line (click copy):**")
-                    st.code(lead_row.get("suggested_opening_line") or "(none)", language=None)
+                    opener_text = lead_row.get("suggested_opening_line") or "(none)"
+                    st.markdown("**Opening Line:**")
+                    st.markdown(
+                        f'<div class="opener-wrap">{html.escape(opener_text)}</div>'
+                        f'<div class="opener-meta">{len(opener_text)} characters</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    # Real clipboard copy button with visible "Copied!" confirmation
+                    opener_js = json.dumps(opener_text)
+                    components.html(
+                        f"""
+                        <div style="display:flex;align-items:center;gap:10px;font-family:sans-serif;">
+                          <button id="copyBtn" onclick="navigator.clipboard.writeText({opener_js}).then(() => {{
+                            document.getElementById('copyStatus').textContent = '✓ Copied!';
+                            setTimeout(() => document.getElementById('copyStatus').textContent = '', 2500);
+                          }});" style="background:#00D632;color:#031507;border:none;border-radius:999px;padding:6px 14px;font-weight:700;font-size:12px;cursor:pointer;">
+                            📋 Copy Opening Line
+                          </button>
+                          <span id="copyStatus" style="color:#00D632;font-size:12px;font-weight:600;"></span>
+                        </div>
+                        """,
+                        height=38,
+                    )
+
+                    today_date = dt.date.today()
+                    today_iso = today_date.isoformat()
+                    followup_3d_iso = (today_date + dt.timedelta(days=3)).isoformat()
+
+                    if st.button("📋 Copy & Mark Contacted", key=f"qcc_{sel_id}", type="primary", use_container_width=True):
+                        update_lead(
+                            DB_PATH,
+                            sel_id,
+                            {
+                                "status": "contacted",
+                                "date_contacted": lead_row.get("date_contacted") or today_iso,
+                                "follow_up_date": lead_row.get("follow_up_date") or followup_3d_iso,
+                            },
+                        )
+                        export_csv(DB_PATH, CSV_PATH)
+                        st.session_state["pending_copy_text"] = opener_text
+                        st.session_state["pending_copy_msg"] = f"Copied opening line & marked #{sel_id} contacted (follow-up {followup_3d_iso})."
+                        st.rerun()
+
+                    if st.session_state.get("pending_copy_msg"):
+                        st.success(st.session_state.pop("pending_copy_msg"))
+                        pending_txt = json.dumps(st.session_state.pop("pending_copy_text", ""))
+                        components.html(
+                            f"<script>if (navigator.clipboard) {{ navigator.clipboard.writeText({pending_txt}).catch(() => {{}}); }}</script>",
+                            height=0,
+                        )
 
                     # One-click quick status buttons
                     qa1, qa2, qa3 = st.columns(3)
-                    today_iso = dt.date.today().isoformat()
                     if qa1.button("✉️ Contacted", key=f"qc_{sel_id}", use_container_width=True):
-                        update_lead(DB_PATH, sel_id, {"status": "contacted", "date_contacted": lead_row.get("date_contacted") or today_iso})
+                        update_lead(
+                            DB_PATH,
+                            sel_id,
+                            {
+                                "status": "contacted",
+                                "date_contacted": lead_row.get("date_contacted") or today_iso,
+                                "follow_up_date": lead_row.get("follow_up_date") or followup_3d_iso,
+                            },
+                        )
                         export_csv(DB_PATH, CSV_PATH)
                         st.rerun()
                     if qa2.button("💬 Replied", key=f"qr_{sel_id}", use_container_width=True):

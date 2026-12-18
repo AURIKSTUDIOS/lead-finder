@@ -5,9 +5,9 @@ goal:
   milestones: [1000, 3000, 5000, 7000, 10000, 14000]
   behind_pace_warning_pct: 15
   defaults:
-    reply_rate: 0.10
-    win_rate: 0.20
-    avg_deal_size: 500
+    reply_rate: 0.15
+    reply_to_deal_rate: 0.25
+    avg_deal_size: 400
 
 search:
   lookback_days: 7

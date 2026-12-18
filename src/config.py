@@ -44,3 +44,25 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
 def get_env(name: str, default: str = "") -> str:
     """Read an environment variable safely."""
     return os.getenv(name, default).strip()
+
+
+def save_goal_defaults(
+    *,
+    avg_deal_size: float,
+    reply_rate: float,
+    reply_to_deal_rate: float,
+    config_path: str | Path | None = None,
+) -> None:
+    """Persist funnel assumption defaults back to config.yaml."""
+    path = Path(config_path) if config_path else PROJECT_ROOT / "config.yaml"
+    with path.open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+
+    goal_cfg = cfg.setdefault("goal", {})
+    defaults = goal_cfg.setdefault("defaults", {})
+    defaults["avg_deal_size"] = round(float(avg_deal_size), 2)
+    defaults["reply_rate"] = round(float(reply_rate), 4)
+    defaults["reply_to_deal_rate"] = round(float(reply_to_deal_rate), 4)
+
+    with path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
