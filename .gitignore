@@ -1,0 +1,31 @@
+# Secrets & credentials
+.env
+.env.*
+!.env.example
+*.cookies
+cookies.json
+
+# Database, exports, cache & backups
+leads.db
+leads.db-journal
+leads.db-wal
+leads.csv
+backups/
+cache/
+logs/
+pipeline-run*.log
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

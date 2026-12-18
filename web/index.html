@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARTBYJAY — Lead & Revenue Studio</title>
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+  <link href="https://api.fontshare.com/v2/css?f[]=clash-display@400,500,600,700&f[]=satoshi@300,400,500,700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #000000;
+      --glass: rgba(13, 13, 13, 0.80);
+      --glass-strong: rgba(20, 20, 20, 0.90);
+      --crimson: #FF1A1A;
+      --crimson-glow: rgba(255, 26, 26, 0.38);
+      --green: #00D632;
+      --green-glow: rgba(0, 214, 50, 0.42);
+      --amber: #F5C518;
+      --border: rgba(255, 255, 255, 0.10);
+      --spec: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background:
+        radial-gradient(820px circle at 8% -5%, rgba(255, 26, 26, 0.16), transparent 50%),
+        radial-gradient(680px circle at 92% 4%, rgba(0, 214, 50, 0.11), transparent 48%),
+        #000000;
+      color: #FFFFFF;
+      font-family: 'Satoshi', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 18px 20px 64px; }
+
+    /* Nav Bar */
+    .nav {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding: 12px 18px; border-radius: 18px;
+      background: var(--glass); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid var(--border); box-shadow: var(--spec), 0 16px 40px rgba(0,0,0,0.65);
+      margin-bottom: 16px; position: sticky; top: 12px; z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark {
+      width: 38px; height: 38px; border-radius: 11px; background: var(--crimson);
+      display: grid; place-items: center;
+      font-family: 'Clash Display', sans-serif; font-weight: 700; font-size: 1.15rem;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 0 22px var(--crimson-glow);
+    }
+    .brand-title { font-family: 'Clash Display', sans-serif; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 0.74rem; color: rgba(255,255,255,0.48); }
+    .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .seg {
+      display: inline-flex; background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+      border-radius: 999px; padding: 3px; gap: 3px;
+    }
+    .seg button {
+      border: none; background: transparent; color: rgba(255,255,255,0.60);
+      font-family: inherit; font-size: 0.8rem; font-weight: 600;
+      padding: 6px 14px; border-radius: 999px; cursor: pointer;
+      transition: all 0.2s var(--ease);
+    }
+    .seg button.active { background: var(--crimson); color: #FFF; box-shadow: 0 2px 14px var(--crimson-glow); }
+
+    .btn {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #FFF;
+      font-family: inherit; font-size: 0.8rem; font-weight: 600;
+      padding: 8px 15px; border-radius: 999px; cursor: pointer;
+      transition: transform 0.16s var(--ease), background 0.16s var(--ease), border-color 0.16s var(--ease);
+    }
+    .btn:hover { transform: translateY(-1px); background: rgba(255,255,255,0.11); }
+    .btn-primary { background: var(--crimson); border-color: transparent; box-shadow: 0 4px 16px var(--crimson-glow); }
+    .btn-primary:hover { background: #FF3333; }
+    .btn-green { background: var(--green); color: #031507; border-color: transparent; box-shadow: 0 4px 16px var(--green-glow); }
+    .btn-green:hover { background: #1CE84B; }
+    .btn-sm { padding: 5px 11px; font-size: 0.74rem; }
+
+    .warn-banner {
+      background: rgba(255, 26, 26, 0.14); border: 1px solid rgba(255, 26, 26, 0.45);
+      border-radius: 14px; padding: 11px 16px; margin-bottom: 14px; font-size: 0.86rem; color: #FFD6D6;
+    }
+
+    /* Compact Goal Strip (Outreach Mode) */
+    .goal-strip {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding: 12px 18px; border-radius: 16px; margin-bottom: 16px;
+      background: linear-gradient(90deg, rgba(16,16,16,0.92), rgba(0, 214, 50, 0.09));
+      border: 1px solid var(--border); box-shadow: var(--spec);
+    }
+    .gs-cash { font-family: 'Clash Display', sans-serif; font-size: 1.5rem; font-weight: 700; color: var(--green); }
+    .gs-sub { font-size: 0.82rem; color: rgba(255,255,255,0.55); margin-left: 8px; }
+    .gs-right { font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: rgba(255,255,255,0.78); }
+
+    /* Hero Bento */
+    .hero-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 960px) { .hero-grid, .analytics-grid, .split-grid { grid-template-columns: 1fr !important; } }
+
+    .vault {
+      background: radial-gradient(440px circle at 96% 0%, rgba(0, 214, 50, 0.15), transparent 58%),
+                  linear-gradient(155deg, rgba(22,22,22,0.92), rgba(10,10,10,0.96));
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 24px; padding: 22px 24px;
+      box-shadow: var(--spec), 0 22px 54px rgba(0,0,0,0.75); margin-bottom: 12px;
+    }
+    .vault-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; letter-spacing: 0.14em; color: rgba(255,255,255,0.52); text-transform: uppercase; }
+    .pill { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; padding: 4px 11px; border-radius: 999px; }
+    .pill-up { color: var(--green); background: rgba(0,214,50,0.12); border: 1px solid rgba(0,214,50,0.4); }
+    .pill-down { color: var(--crimson); background: rgba(255,26,26,0.12); border: 1px solid rgba(255,26,26,0.4); }
+    .vault-num { font-family: 'Clash Display', sans-serif; font-size: clamp(2.4rem, 4.5vw, 3.6rem); font-weight: 700; letter-spacing: -0.04em; margin: 8px 0 4px; line-height: 1; }
+    .vault-num span { font-family: 'Satoshi', sans-serif; font-size: 1.1rem; color: rgba(255,255,255,0.42); font-weight: 500; margin-left: 6px; }
+    .track { height: 10px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; margin: 14px 0; }
+    .fill { height: 100%; background: linear-gradient(90deg, #00B82B, #00D632, #5BFF83); border-radius: 999px; box-shadow: 0 0 18px var(--green-glow); transition: width 0.5s var(--ease); }
+    .vault-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .vm-lbl { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.48); }
+    .vm-val { font-family: 'Clash Display', sans-serif; font-size: 1.15rem; font-weight: 600; margin-top: 2px; }
+
+    .bento-2x2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .bento {
+      background: var(--glass); border: 1px solid var(--border); box-shadow: var(--spec);
+      border-radius: 16px; padding: 13px 15px; transition: transform 0.2s var(--ease), border-color 0.2s var(--ease);
+    }
+    .bento:hover { transform: translateY(-2px); border-color: rgba(255,26,26,0.45); }
+    .bento-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .bento-lbl { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.50); }
+    .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--crimson); box-shadow: 0 0 8px var(--crimson-glow); }
+    .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green-glow); }
+    .bento-val { font-family: 'Clash Display', sans-serif; font-size: 1.4rem; font-weight: 600; }
+    .bento-sub { font-size: 0.72rem; color: rgba(255,255,255,0.48); margin-top: 3px; }
+
+    /* Right Panel: Ring + Milestones */
+    .glass-panel {
+      background: var(--glass); backdrop-filter: blur(20px);
+      border: 1px solid var(--border); box-shadow: var(--spec), 0 16px 40px rgba(0,0,0,0.55);
+      border-radius: 24px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .ring-box { display: grid; place-items: center; position: relative; padding: 6px 0; }
+    .ring-center { position: absolute; text-align: center; }
+    .ring-pct { font-family: 'Clash Display', sans-serif; font-size: 1.9rem; font-weight: 700; line-height: 1; }
+    .ring-lbl { font-family: 'JetBrains Mono', monospace; font-size: 0.65rem; color: rgba(255,255,255,0.5); letter-spacing: 0.14em; margin-top: 4px; }
+    .ms-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .ms { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 9px 6px; text-align: center; }
+    .ms.done { background: linear-gradient(180deg, rgba(0,214,50,0.18), rgba(0,214,50,0.05)); border-color: rgba(0,214,50,0.5); }
+    .ms-amt { font-family: 'Clash Display', sans-serif; font-weight: 600; font-size: 0.94rem; }
+    .ms-dt { font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; color: var(--green); margin-top: 2px; }
+    .ms-lk { font-size: 0.62rem; color: rgba(255,255,255,0.35); margin-top: 2px; }
+
+    /* Analytics Row */
+    .analytics-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 18px; }
+    .sec-title { font-family: 'Clash Display', sans-serif; font-size: 1.05rem; font-weight: 600; margin-bottom: 10px; }
+    .offer-2x2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .offer-card { background: var(--glass); border: 1px solid var(--border); box-shadow: var(--spec); border-radius: 16px; padding: 13px 15px; }
+    .offer-top { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; }
+    .offer-won { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: rgba(255,255,255,0.6); background: rgba(255,255,255,0.07); padding: 2px 7px; border-radius: 999px; }
+    .offer-money { font-family: 'Clash Display', sans-serif; font-size: 1.4rem; font-weight: 600; color: var(--green); margin: 5px 0 2px; }
+    .offer-meta { font-size: 0.72rem; color: rgba(255,255,255,0.5); }
+    .offer-bar { height: 4px; background: rgba(255,255,255,0.08); border-radius: 999px; margin-top: 8px; overflow: hidden; }
+    .offer-bar > div { height: 100%; background: linear-gradient(90deg, var(--crimson), var(--green)); border-radius: 999px; }
+
+    /* Workspace & Master-Detail */
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .input, select, textarea {
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: #FFF;
+      font-family: inherit; font-size: 0.82rem; padding: 8px 11px; border-radius: 11px; outline: none;
+    }
+    .input:focus, select:focus, textarea:focus { border-color: var(--crimson); }
+    select option { background: #0D0D0D; color: #FFF; }
+
+    .split-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: start; }
+    .lead-list { display: flex; flex-direction: column; gap: 8px; max-height: 620px; overflow-y: auto; padding-right: 4px; }
+    .lead-item {
+      background: var(--glass); border: 1px solid var(--border); box-shadow: var(--spec);
+      border-radius: 15px; padding: 12px 15px; cursor: pointer;
+      transition: transform 0.16s var(--ease), border-color 0.16s var(--ease), background 0.16s var(--ease);
+    }
+    .lead-item:hover { transform: translateY(-1px); border-color: rgba(255,255,255,0.24); }
+    .lead-item.selected { border-color: var(--crimson); background: rgba(255, 26, 26, 0.08); }
+    .li-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .li-name { font-family: 'Clash Display', sans-serif; font-weight: 600; font-size: 0.98rem; }
+    .li-meta { font-size: 0.75rem; color: rgba(255,255,255,0.5); margin-top: 2px; }
+    .badge { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); }
+    .badge-score { color: var(--green); background: rgba(0,214,50,0.12); border-color: rgba(0,214,50,0.4); }
+
+    .inspector {
+      background: var(--glass-strong); backdrop-filter: blur(24px);
+      border: 1px solid var(--border); box-shadow: var(--spec), 0 18px 46px rgba(0,0,0,0.65);
+      border-radius: 20px; padding: 18px; position: sticky; top: 82px;
+    }
+    .opener-box {
+      background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 12px; padding: 11px 12px; font-size: 0.82rem; color: #E5E7EB;
+      margin: 8px 0 12px; line-height: 1.45;
+    }
+    .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-top: 10px; }
+    .field label { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.07em; color: rgba(255,255,255,0.5); margin-bottom: 4px; }
+    .field input, .field select, .field textarea { width: 100%; }
+
+    /* Pipeline Kanban */
+    .kanban { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    @media (max-width: 900px) { .kanban { grid-template-columns: 1fr; } }
+    .k-col { background: rgba(13,13,13,0.65); border: 1px solid var(--border); border-radius: 16px; padding: 12px; }
+    .k-head { font-family: 'Clash Display', sans-serif; font-size: 0.9rem; font-weight: 600; margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .k-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px; margin-bottom: 8px; cursor: pointer; }
+    .k-card:hover { border-color: var(--crimson); }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+    th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.5); }
+
+    /* Modal & Toast */
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(10px); display: none; place-items: center; z-index: 60; padding: 16px; }
+    .modal-bg.open { display: grid; }
+    .modal { background: #0E0E0E; border: 1px solid rgba(255,255,255,0.14); border-radius: 22px; padding: 22px; width: 100%; max-width: 560px; box-shadow: var(--spec), 0 24px 70px rgba(0,0,0,0.85); }
+    .toast { position: fixed; bottom: 20px; right: 20px; background: var(--green); color: #031507; font-weight: 700; font-size: 0.82rem; padding: 10px 16px; border-radius: 999px; box-shadow: 0 10px 28px var(--green-glow); opacity: 0; transform: translateY(10px); transition: all 0.25s var(--ease); pointer-events: none; z-index: 80; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Nav -->
+    <div class="nav">
+      <div class="brand">
+        <div class="mark">J</div>
+        <div>
+          <div class="brand-title">ARTBYJAY · Lead & Revenue Studio</div>
+          <div class="brand-sub">EDIT. MOTION. STORY. · Manual Outreach CRM</div>
+        </div>
+      </div>
+      <div class="nav-actions">
+        <div class="seg" id="modeSeg">
+          <button data-mode="outreach" class="active">⚡ Daily Outreach</button>
+          <button data-mode="studio">📊 Revenue Studio</button>
+        </div>
+        <button class="btn btn-primary" id="btnAddOpen">+ Add Lead</button>
+        <button class="btn" id="btnSampleToggle">Sample</button>
+      </div>
+    </div>
+
+    <div id="warnBanner" class="warn-banner hidden"></div>
+
+    <!-- Compact Goal Strip (Outreach Mode) -->
+    <div id="goalStrip" class="goal-strip"></div>
+
+    <!-- Full Revenue Studio Hero (Studio Mode) -->
+    <div id="studioHero" class="hidden">
+      <div class="hero-grid">
+        <div>
+          <div id="vaultCard" class="vault"></div>
+          <div id="bentoGrid" class="bento-2x2"></div>
+        </div>
+        <div class="glass-panel">
+          <div class="eyebrow" style="text-align:center;">Goal Progress</div>
+          <div class="ring-box" id="goalRing"></div>
+          <div class="eyebrow" style="margin-top:6px;">Milestones</div>
+          <div class="ms-grid" id="msGrid"></div>
+        </div>
+      </div>
+
+      <div class="analytics-grid">
+        <div class="glass-panel">
+          <div class="sec-title" style="margin-bottom:4px;">Monthly Cash Velocity</div>
+          <div id="velocityChart"></div>
+        </div>
+        <div>
+          <div class="sec-title">Revenue by Offer</div>
+          <div id="offerGrid" class="offer-2x2"></div>
+          <div id="offerCallout" style="font-size:0.78rem;color:rgba(255,255,255,0.65);margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Workspace Tabs -->
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+      <div class="seg" id="tabSeg">
+        <button data-tab="leads" class="active">Leads</button>
+        <button data-tab="pipeline">Pipeline</button>
+        <button data-tab="followup">Follow-up Today</button>
+        <button data-tab="stats">Stats & Performance</button>
+      </div>
+      <div id="leadCountMeta" style="font-family:'JetBrains Mono',monospace;font-size:0.74rem;color:rgba(255,255,255,0.5);"></div>
+    </div>
+
+    <!-- TAB: LEADS -->
+    <div id="tab-leads">
+      <div class="filters">
+        <select id="fPlatform"><option value="All">All Platforms</option></select>
+        <select id="fStatus"><option value="All">All Statuses</option></select>
+        <select id="fScore">
+          <option value="1">Score: All (1+)</option>
+          <option value="7">Score: 7+ (High)</option>
+          <option value="8">Score: 8+</option>
+          <option value="9">Score: 9+</option>
+        </select>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.8rem;padding:0 10px;border:1px solid var(--border);border-radius:11px;background:rgba(255,255,255,0.05);cursor:pointer;">
+          <input type="checkbox" id="fHotOnly" /> 🔥 Hot Leads Only
+        </label>
+        <input class="input" id="fSearch" placeholder="Search handle, niche, notes..." style="flex:1;min-width:190px;" />
+      </div>
+      <div class="split-grid">
+        <div id="leadList" class="lead-list"></div>
+        <div id="inspector" class="inspector"></div>
+      </div>
+    </div>
+
+    <!-- TAB: PIPELINE -->
+    <div id="tab-pipeline" class="hidden">
+      <div id="kanbanBoard" class="kanban"></div>
+    </div>
+
+    <!-- TAB: FOLLOW-UP TODAY -->
+    <div id="tab-followup" class="hidden">
+      <div id="followupList" class="lead-list" style="max-width:none;"></div>
+    </div>
+
+    <!-- TAB: STATS & PERFORMANCE -->
+    <div id="tab-stats" class="hidden">
+      <div id="statsCards" class="bento-2x2" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:14px;"></div>
+      <div class="analytics-grid">
+        <div class="glass-panel"><div class="sec-title">By Platform</div><div id="platTable"></div></div>
+        <div class="glass-panel"><div class="sec-title">By Source Query</div><div id="queryTable"></div></div>
+      </div>
+      <div class="analytics-grid" style="margin-top:14px;">
+        <div class="glass-panel"><div class="sec-title">Persona Performance · Client Type</div><div id="clientTypeTable"></div></div>
+        <div class="glass-panel"><div class="sec-title">Persona Performance · Size Tier</div><div id="sizeTierTable"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Lead Modal -->
+  <div id="addModal" class="modal-bg">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div class="sec-title" style="margin:0;">Add Lead Manually</div>
+        <button class="btn btn-sm" id="btnAddClose">✕</button>
+      </div>
+      <form id="addForm">
+        <div class="form-grid">
+          <div class="field"><label>Platform</label><select id="mPlatform"><option>X</option><option>YouTube</option><option>Instagram</option><option>Referral</option><option>DM</option><option>Other</option></select></div>
+          <div class="field"><label>Name / Handle*</label><input id="mHandle" required placeholder="@client" /></div>
+          <div class="field" style="grid-column:span 2;"><label>Link*</label><input id="mLink" required placeholder="https://..." /></div>
+          <div class="field"><label>Niche</label><input id="mNiche" placeholder="SaaS, Coaching..." /></div>
+          <div class="field"><label>Offer Type</label><select id="mOffer"><option>VSL</option><option>SaaS video</option><option>social content</option><option>other</option></select></div>
+          <div class="field"><label>Status</label><select id="mStatus"><option>new</option><option>contacted</option><option>replied</option><option>negotiating</option><option>won</option><option>lost</option></select></div>
+          <div class="field"><label>Score (1-10)</label><input id="mScore" type="number" min="1" max="10" value="8" /></div>
+          <div class="field"><label>Deal Value ($)</label><input id="mDeal" type="number" min="0" step="50" value="0" /></div>
+          <div class="field"><label>Amount Paid ($)</label><input id="mPaid" type="number" min="0" step="50" value="0" /></div>
+          <div class="field" style="grid-column:span 2;"><label>Suggested Opening Line</label><input id="mOpener" placeholder="Natural opener..." /></div>
+          <div class="field" style="grid-column:span 2;"><label>Notes</label><textarea id="mNotes" rows="2"></textarea></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" class="btn" id="btnAddCancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Lead</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Saved</div>
+
+  <script>
+    let STATE = null;
+    let MODE = "outreach";
+    let TAB = "leads";
+    let SELECTED_ID = null;
+
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => "$" + Math.round(Number(n || 0)).toLocaleString();
+    const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function toast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2000);
+    }
+
+    async function loadData() {
+      const res = await fetch("/api/dashboard");
+      STATE = await res.json();
+      if (!SELECTED_ID && STATE.leads.length) SELECTED_ID = STATE.leads[0].id;
+      if (SELECTED_ID && !STATE.leads.some((l) => l.id === SELECTED_ID)) {
+        SELECTED_ID = STATE.leads.length ? STATE.leads[0].id : null;
+      }
+      populateFilterOptions();
+      render();
+    }
+
+    function populateFilterOptions() {
+      const plats = ["All", ...new Set(STATE.leads.map((l) => l.platform).filter(Boolean))];
+      const curP = $("fPlatform").value || "All";
+      $("fPlatform").innerHTML = plats.map((p) => `<option value="${esc(p)}">${p === "All" ? "All Platforms" : esc(p)}</option>`).join("");
+      $("fPlatform").value = plats.includes(curP) ? curP : "All";
+
+      const stats = ["All", ...STATE.statuses];
+      const curS = $("fStatus").value || "All";
+      $("fStatus").innerHTML = stats.map((s) => `<option value="${esc(s)}">${s === "All" ? "All Statuses" : esc(s)}</option>`).join("");
+      $("fStatus").value = stats.includes(curS) ? curS : "All";
+    }
+
+    function render() {
+      const m = STATE.metrics;
+      $("btnSampleToggle").textContent = STATE.sample_count > 0 ? `Clear Sample (${STATE.sample_count})` : "Load Sample";
+
+      if (m.is_behind_warning) {
+        $("warnBanner").classList.remove("hidden");
+        $("warnBanner").innerHTML = `⚠️ <strong>Behind Pace Warning:</strong> You are <strong>${Math.abs(m.pace_diff_pct).toFixed(1)}% behind</strong> straight-line schedule (${fmt(m.cash_earned)} earned vs ${fmt(m.expected_by_now)} expected).`;
+      } else {
+        $("warnBanner").classList.add("hidden");
+      }
+
+      $("goalStrip").classList.toggle("hidden", MODE !== "outreach");
+      $("studioHero").classList.toggle("hidden", MODE !== "studio");
+
+      $("goalStrip").innerHTML = `
+        <div><span class="gs-cash">${fmt(m.cash_earned)}</span><span class="gs-sub">/ ${fmt(m.goal_amount)} (${m.pct_complete.toFixed(1)}%)</span></div>
+        <div class="gs-right">Remaining ${fmt(m.remaining)} · Pipeline ${fmt(m.open_pipeline_value)} · Target ${m.contacts_needed_per_week.toFixed(1)}/wk (${m.contacted_this_week} sent)</div>
+      `;
+
+      const paceCls = m.pace_diff >= 0 ? "pill-up" : "pill-down";
+      const paceArrow = m.pace_diff >= 0 ? "▲" : "▼";
+      $("vaultCard").innerHTML = `
+        <div class="vault-top">
+          <div class="eyebrow">Cash Received · Target ${esc(m.deadline)}</div>
+          <div class="pill ${paceCls}">${paceArrow} ${fmt(Math.abs(m.pace_diff))} (${m.pace_diff_pct >= 0 ? "+" : ""}${m.pace_diff_pct.toFixed(1)}%) vs pace</div>
+        </div>
+        <div class="vault-num">${fmt(m.cash_earned)}<span>/ ${fmt(m.goal_amount)}</span></div>
+        <div class="track"><div class="fill" style="width:${Math.min(100, m.pct_complete).toFixed(1)}%"></div></div>
+        <div class="vault-meta">
+          <div><div class="vm-lbl">Remaining</div><div class="vm-val">${fmt(m.remaining)}</div></div>
+          <div><div class="vm-lbl">Pipeline Value</div><div class="vm-val">${fmt(m.open_pipeline_value)}</div></div>
+          <div><div class="vm-lbl">Time Left</div><div class="vm-val">${m.days_remaining} days</div></div>
+        </div>
+      `;
+
+      $("bentoGrid").innerHTML = `
+        <div class="bento"><div class="bento-head"><span class="bento-lbl">Required Pace</span><span class="dot"></span></div><div class="bento-val">${fmt(m.req_monthly)}/mo</div><div class="bento-sub">${fmt(m.req_weekly)}/week needed</div></div>
+        <div class="bento"><div class="bento-head"><span class="bento-lbl">Outreach Target</span><span class="dot green"></span></div><div class="bento-val">${m.contacts_needed_per_week.toFixed(1)}/wk</div><div class="bento-sub">${m.contacted_this_week} sent this week</div></div>
+        <div class="bento"><div class="bento-head"><span class="bento-lbl">Pace Forecast</span><span class="dot green"></span></div><div class="bento-val">${fmt(m.projected_total_at_pace)}</div><div class="bento-sub">Projected by ${esc(m.deadline)}</div></div>
+        <div class="bento"><div class="bento-head"><span class="bento-lbl">Weighted Pipeline</span><span class="dot"></span></div><div class="bento-val">${fmt(m.projected_pipeline_rev)}</div><div class="bento-sub">Negotiating × ${(m.eff_win_rate*100).toFixed(0)}% win</div></div>
+      `;
+
+      // SVG Goal Ring
+      const r = 64, c = 2 * Math.PI * r;
+      const offset = c * (1 - Math.min(100, m.pct_complete) / 100);
+      $("goalRing").innerHTML = `
+        <svg width="166" height="166" viewBox="0 0 166 166">
+          <circle cx="83" cy="83" r="${r}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="14"/>
+          <circle cx="83" cy="83" r="${r}" fill="none" stroke="#00D632" stroke-width="14" stroke-linecap="round"
+            stroke-dasharray="${c}" stroke-dashoffset="${offset}" transform="rotate(-90 83 83)"/>
+        </svg>
+        <div class="ring-center"><div class="ring-pct">${m.pct_complete.toFixed(1)}%</div><div class="ring-lbl">OF $14K GOAL</div></div>
+      `;
+
+      $("msGrid").innerHTML = m.milestones.map((ms) => `
+        <div class="ms ${ms.reached ? "done" : ""}">
+          <div class="ms-amt">${ms.reached ? "✓ " : ""}${fmt(ms.target)}</div>
+          <div class="${ms.reached ? "ms-dt" : "ms-lk"}">${ms.reached ? esc(ms.date_reached) : "Locked"}</div>
+        </div>
+      `).join("");
+
+      renderVelocityChart(m.req_monthly);
+      renderOffers();
+      renderLeads();
+      renderPipeline();
+      renderFollowup();
+      renderStats();
+    }
+
+    function renderVelocityChart(reqMonthly) {
+      const pts = STATE.monthly;
+      if (!pts.length) { $("velocityChart").innerHTML = `<div style="color:rgba(255,255,255,0.5);padding:40px 0;text-align:center;">No payments recorded yet.</div>`; return; }
+      const w = 520, h = 210, pad = 34;
+      const maxY = Math.max(reqMonthly * 1.15, ...pts.map((p) => p.Revenue), 100);
+      const stepX = pts.length > 1 ? (w - pad * 2) / (pts.length - 1) : 0;
+      const coords = pts.map((p, i) => [pad + (pts.length > 1 ? i * stepX : (w - pad * 2) / 2), h - pad - (p.Revenue / maxY) * (h - pad * 2)]);
+      const lineD = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+      const areaD = `${lineD} L${coords[coords.length-1][0].toFixed(1)},${h - pad} L${coords[0][0].toFixed(1)},${h - pad} Z`;
+      const targetY = h - pad - (reqMonthly / maxY) * (h - pad * 2);
+
+      $("velocityChart").innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;">
+          <defs><linearGradient id="gFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00D632" stop-opacity="0.32"/><stop offset="100%" stop-color="#00D632" stop-opacity="0"/></linearGradient></defs>
+          <line x1="${pad}" y1="${targetY.toFixed(1)}" x2="${w - pad}" y2="${targetY.toFixed(1)}" stroke="#FF1A1A" stroke-dasharray="4 4" stroke-width="1.5"/>
+          <text x="${pad}" y="${Math.max(14, targetY - 6).toFixed(1)}" fill="#FF1A1A" font-size="10" font-family="JetBrains Mono">Target ${fmt(reqMonthly)}/mo</text>
+          <path d="${areaD}" fill="url(#gFill)"/>
+          <path d="${lineD}" fill="none" stroke="#00D632" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          ${coords.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#00D632" stroke="#000" stroke-width="2"/><text x="${x.toFixed(1)}" y="${h - 10}" text-anchor="middle" fill="rgba(255,255,255,0.55)" font-size="10">${esc(pts[i].Month)}</text>`).join("")}
+        </svg>
+      `;
+    }
+
+    function renderOffers() {
+      const offers = STATE.offers;
+      const maxRev = Math.max(1, ...offers.map((o) => o["Revenue ($)"]));
+      $("offerGrid").innerHTML = offers.map((o) => `
+        <div class="offer-card">
+          <div class="offer-top"><span>${esc(o["Offer Type"])}</span><span class="offer-won">${o["Clients Won"]} won</span></div>
+          <div class="offer-money">${fmt(o["Revenue ($)"])}</div>
+          <div class="offer-meta">Avg ${fmt(o["Avg Deal ($)"])} · ${o["Clients Needed to Goal"]} to goal</div>
+          <div class="offer-bar"><div style="width:${Math.min(100, (o["Revenue ($)"]/maxRev)*100).toFixed(1)}%"></div></div>
+        </div>
+      `).join("");
+      const topR = offers.reduce((a, b) => (b["Revenue ($)"] > a["Revenue ($)"] ? b : a), offers[0]);
+      const topD = offers.reduce((a, b) => (b["Avg Deal ($)"] > a["Avg Deal ($)"] ? b : a), offers[0]);
+      if (topR && topR["Revenue ($)"] > 0) {
+        $("offerCallout").innerHTML = `🏆 Top Revenue: <strong>${esc(topR["Offer Type"])}</strong> (${fmt(topR["Revenue ($)"])}) · 💎 Highest Avg Deal: <strong>${esc(topD["Offer Type"])}</strong> (${fmt(topD["Avg Deal ($)"])})`;
+      } else {
+        $("offerCallout").textContent = "";
+      }
+    }
+
+    function isHotLead(l) {
+      return ["best_fit", "ok"].includes(l.persona_fit) && l.size_tier === "sweet_spot" && Boolean(l.likely_budget_400_plus);
+    }
+
+    function filteredLeads() {
+      const fp = $("fPlatform").value, fs = $("fStatus").value, minS = Number($("fScore").value || 1), q = $("fSearch").value.trim().toLowerCase(), hotOnly = $("fHotOnly").checked;
+      return STATE.leads.filter((l) => {
+        if (fp !== "All" && l.platform !== fp) return false;
+        if (fs !== "All" && l.status !== fs) return false;
+        if (Number(l.score || 0) < minS) return false;
+        if (hotOnly && !isHotLead(l)) return false;
+        if (q && !(`${l.name_handle} ${l.niche} ${l.notes} ${l.source_query} ${l.client_type}`.toLowerCase().includes(q))) return false;
+        return true;
+      });
+    }
+
+    function renderLeads() {
+      const rows = filteredLeads();
+      $("leadCountMeta").textContent = `${rows.length} of ${STATE.leads.length} leads`;
+      if (!rows.length) {
+        $("leadList").innerHTML = `<div class="lead-item">No leads match current filters.</div>`;
+        $("inspector").innerHTML = `<div style="color:rgba(255,255,255,0.5);">Select a lead to inspect.</div>`;
+        return;
+      }
+      if (!rows.some((r) => r.id === SELECTED_ID)) SELECTED_ID = rows[0].id;
+
+      $("leadList").innerHTML = rows.map((l) => `
+        <div class="lead-item ${l.id === SELECTED_ID ? "selected" : ""}" onclick="selectLead(${l.id})">
+          <div class="li-top">
+            <div><span class="li-name">${esc(l.name_handle)}</span></div>
+            <div style="display:flex;gap:6px;">
+              <span class="badge badge-score">${l.score}/10</span>
+              <span class="badge">${esc(l.status)}</span>
+            </div>
+          </div>
+          <div class="li-meta">${esc(l.platform)} · ${esc(l.client_type || "other")} · ${esc(l.size_tier || "sweet_spot")} · ${l.likely_budget_400_plus ? "$400+" : "low budget"} · Deal ${fmt(l.deal_value)} · Paid ${fmt(l.amount_paid)}</div>
+        </div>
+      `).join("");
+
+      const cur = rows.find((r) => r.id === SELECTED_ID) || rows[0];
+      const flags = Array.isArray(cur.red_flags) && cur.red_flags.length ? `<div style="font-size:0.74rem;color:#FF6B81;margin-top:4px;">Red flags: ${cur.red_flags.map(esc).join(", ")}</div>` : "";
+      $("inspector").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;">
+          <div>
+            <div style="font-family:'Clash Display',sans-serif;font-size:1.15rem;font-weight:600;">${esc(cur.name_handle)}</div>
+            <div style="font-size:0.76rem;color:rgba(255,255,255,0.52);margin-top:2px;">${esc(cur.platform)} · ${esc(cur.client_type || "other")} · ${esc(cur.size_tier || "sweet_spot")} · <a href="${esc(cur.link)}" target="_blank" style="color:#FF4D4D;">Open Post ↗</a></div>
+          </div>
+          <span class="badge badge-score">${cur.score}/10 · ${esc(cur.persona_fit || "ok")}</span>
+        </div>
+        <div style="font-size:0.76rem;color:${cur.likely_budget_400_plus ? "var(--green)" : "#FF6B81"};margin-top:6px;">
+          Budget: ${esc(cur.budget_estimate || "medium").toUpperCase()} (${cur.likely_budget_400_plus ? "$400+ likely" : "<$400"}) — ${esc(cur.budget_reason || cur.budget_signals || "")}
+        </div>
+        ${flags}
+        <div style="font-size:0.8rem;color:rgba(255,255,255,0.75);margin-top:6px;">${esc(cur.reason)}</div>
+        <div class="opener-box" id="openerText">${esc(cur.suggested_opening_line || "(no opening line)")}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          <button class="btn btn-sm btn-green" onclick="copyOpener()">📋 Copy Opener</button>
+          <button class="btn btn-sm" onclick="quickStatus(${cur.id}, 'contacted')">✉️ Contacted</button>
+          <button class="btn btn-sm" onclick="quickStatus(${cur.id}, 'replied')">💬 Replied</button>
+          <button class="btn btn-sm" onclick="quickStatus(${cur.id}, 'won')">🏆 Won</button>
+        </div>
+        <form onsubmit="saveInspector(event, ${cur.id})">
+          <div class="form-grid">
+            <div class="field"><label>Status</label><select id="iStatus">${STATE.statuses.map((s) => `<option ${cur.status===s?"selected":""}>${s}</option>`).join("")}</select></div>
+            <div class="field"><label>Offer</label><select id="iOffer">${STATE.offer_types.map((o) => `<option ${cur.offer_type===o?"selected":""}>${o}</option>`).join("")}</select></div>
+            <div class="field"><label>Deal ($)</label><input id="iDeal" type="number" step="50" value="${Number(cur.deal_value||0)}"/></div>
+            <div class="field"><label>Paid ($)</label><input id="iPaid" type="number" step="50" value="${Number(cur.amount_paid||0)}"/></div>
+            <div class="field"><label>Contacted</label><input id="iContacted" type="date" value="${esc(cur.date_contacted||"")}"/></div>
+            <div class="field"><label>Follow-up</label><input id="iFollow" type="date" value="${esc(cur.follow_up_date||"")}"/></div>
+            <div class="field" style="grid-column:span 2;"><label>Payment Date</label><input id="iPayDate" type="date" value="${esc(cur.payment_date||"")}"/></div>
+            <div class="field" style="grid-column:span 2;"><label>Notes</label><textarea id="iNotes" rows="2">${esc(cur.notes||"")}</textarea></div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px;">
+            <button type="submit" class="btn btn-primary" style="flex:1;">💾 Save Changes</button>
+            <button type="button" class="btn" onclick="removeLead(${cur.id})">🗑️</button>
+          </div>
+        </form>
+      `;
+    }
+
+    function renderPipeline() {
+      const colors = { new: "#38BDF8", contacted: "#A78BFA", replied: "#F5C518", negotiating: "#FF1A1A", won: "#00D632", lost: "#6B7280" };
+      $("kanbanBoard").innerHTML = STATE.statuses.map((st) => {
+        const items = STATE.leads.filter((l) => l.status === st);
+        return `
+          <div class="k-col">
+            <div class="k-head"><span><span style="color:${colors[st]}">●</span> ${st.toUpperCase()}</span><span style="color:rgba(255,255,255,0.45)">${items.length}</span></div>
+            ${items.length ? items.map((l) => `<div class="k-card" onclick="openInInspector(${l.id})"><div style="font-weight:600;font-size:0.88rem;">${esc(l.name_handle)}</div><div style="font-size:0.74rem;color:rgba(255,255,255,0.52);">${esc(l.platform)} · ${l.score}/10 · ${fmt(l.deal_value)}</div></div>`).join("") : `<div style="font-size:0.78rem;color:rgba(255,255,255,0.35);">Empty</div>`}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderFollowup() {
+      const today = new Date().toISOString().slice(0, 10);
+      const threeAgo = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+      const due = STATE.leads.filter((l) => {
+        if (l.status === "won" || l.status === "lost") return false;
+        const fDue = l.follow_up_date && l.follow_up_date <= today;
+        const stale = l.status === "contacted" && l.date_contacted && l.date_contacted <= threeAgo;
+        return fDue || stale;
+      });
+      $("followupList").innerHTML = due.length ? due.map((l) => `
+        <div class="lead-item" onclick="openInInspector(${l.id})">
+          <div class="li-top"><span class="li-name">${esc(l.name_handle)}</span><span class="badge badge-score">Due: ${esc(l.follow_up_date || "3+ days no reply")}</span></div>
+          <div class="li-meta">${esc(l.platform)} · ${esc(l.status)} · ${esc(l.notes)}</div>
+        </div>
+      `).join("") : `<div class="lead-item">You're all caught up on follow-ups!</div>`;
+    }
+
+    function renderStats() {
+      const m = STATE.metrics;
+      $("statsCards").innerHTML = `
+        <div class="bento"><div class="bento-lbl">Leads Found</div><div class="bento-val">${m.n_found}</div></div>
+        <div class="bento"><div class="bento-lbl">Contacted</div><div class="bento-val">${m.n_contacted}</div></div>
+        <div class="bento"><div class="bento-lbl">Reply Rate</div><div class="bento-val">${(m.real_reply_rate*100).toFixed(1)}%</div><div class="bento-sub">${m.n_replied} replied</div></div>
+        <div class="bento"><div class="bento-lbl">Win Rate</div><div class="bento-val">${(m.real_win_rate*100).toFixed(1)}%</div><div class="bento-sub">${m.n_won} won</div></div>
+        <div class="bento"><div class="bento-lbl">Outstanding</div><div class="bento-val">${fmt(m.outstanding_payments)}</div><div class="bento-sub">Deal − Paid</div></div>
+      `;
+
+      const groupBy = (key) => {
+        const map = {};
+        STATE.leads.forEach((l) => {
+          const k = l[key] || "(manual)";
+          if (!map[k]) map[k] = { k, leads: 0, replies: 0, wins: 0, rev: 0 };
+          map[k].leads++;
+          if (["replied", "negotiating", "won"].includes(l.status)) map[k].replies++;
+          if (l.status === "won") map[k].wins++;
+          map[k].rev += Number(l.amount_paid || 0);
+        });
+        return Object.values(map).sort((a, b) => b.wins - a.wins || b.replies - a.replies);
+      };
+      const mkTbl = (rows, label) => `<table><thead><tr><th>${label}</th><th>Leads</th><th>Replies</th><th>Wins</th><th>Revenue</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.k)}</td><td>${r.leads}</td><td>${r.replies}</td><td>${r.wins}</td><td style="color:var(--green)">${fmt(r.rev)}</td></tr>`).join("")}</tbody></table>`;
+      $("platTable").innerHTML = mkTbl(groupBy("platform"), "Platform");
+      $("queryTable").innerHTML = mkTbl(groupBy("source_query"), "Query");
+
+      const pp = STATE.persona_performance || { by_client_type: [], by_size_tier: [] };
+      const mkPTbl = (rows, label) => `<table><thead><tr><th>${label}</th><th>Leads</th><th>Contacted</th><th>Reply %</th><th>Win %</th><th>Revenue</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.Category)}</td><td>${r.Leads}</td><td>${r.Contacted}</td><td>${r["Reply Rate (%)"]}%</td><td>${r["Win Rate (%)"]}%</td><td style="color:var(--green)">${fmt(r["Revenue ($)"])}</td></tr>`).join("")}</tbody></table>`;
+      $("clientTypeTable").innerHTML = mkPTbl(pp.by_client_type, "Client Type");
+      $("sizeTierTable").innerHTML = mkPTbl(pp.by_size_tier, "Size Tier");
+    }
+
+    window.selectLead = (id) => { SELECTED_ID = id; renderLeads(); };
+    window.openInInspector = (id) => { SELECTED_ID = id; switchTab("leads"); renderLeads(); };
+    window.copyOpener = async () => {
+      await navigator.clipboard.writeText($("openerText").textContent);
+      toast("Opening line copied!");
+    };
+    window.quickStatus = async (id, status) => {
+      const today = new Date().toISOString().slice(0, 10);
+      await fetch(`/api/leads/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, date_contacted: today }) });
+      toast(`Marked ${status}`);
+      await loadData();
+    };
+    window.saveInspector = async (e, id) => {
+      e.preventDefault();
+      const payload = {
+        status: $("iStatus").value,
+        offer_type: $("iOffer").value,
+        deal_value: Number($("iDeal").value || 0),
+        amount_paid: Number($("iPaid").value || 0),
+        date_contacted: $("iContacted").value || null,
+        follow_up_date: $("iFollow").value || null,
+        payment_date: $("iPayDate").value || null,
+        notes: $("iNotes").value,
+      };
+      await fetch(`/api/leads/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      toast("Lead saved!");
+      await loadData();
+    };
+    window.removeLead = async (id) => {
+      await fetch(`/api/leads/${id}`, { method: "DELETE" });
+      toast("Lead deleted");
+      await loadData();
+    };
+
+    function switchTab(tab) {
+      TAB = tab;
+      document.querySelectorAll("#tabSeg button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      ["leads", "pipeline", "followup", "stats"].forEach((t) => $(`tab-${t}`).classList.toggle("hidden", t !== tab));
+    }
+
+    document.querySelectorAll("#modeSeg button").forEach((b) => b.addEventListener("click", () => {
+      MODE = b.dataset.mode;
+      document.querySelectorAll("#modeSeg button").forEach((x) => x.classList.toggle("active", x.dataset.mode === MODE));
+      render();
+    }));
+    document.querySelectorAll("#tabSeg button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    ["fPlatform", "fStatus", "fScore", "fSearch", "fHotOnly"].forEach((id) => $(id).addEventListener("input", renderLeads));
+
+    $("btnAddOpen").addEventListener("click", () => $("addModal").classList.add("open"));
+    $("btnAddClose").addEventListener("click", () => $("addModal").classList.remove("open"));
+    $("btnAddCancel").addEventListener("click", () => $("addModal").classList.remove("open"));
+    $("addForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: $("mPlatform").value, name_handle: $("mHandle").value, link: $("mLink").value,
+          niche: $("mNiche").value, offer_type: $("mOffer").value, status: $("mStatus").value,
+          score: Number($("mScore").value || 8), deal_value: Number($("mDeal").value || 0),
+          amount_paid: Number($("mPaid").value || 0), suggested_opening_line: $("mOpener").value, notes: $("mNotes").value,
+        }),
+      });
+      if (!res.ok) { const err = await res.json(); alert(err.error || "Error"); return; }
+      $("addModal").classList.remove("open");
+      $("addForm").reset();
+      toast("Lead added!");
+      await loadData();
+    });
+
+    $("btnSampleToggle").addEventListener("click", async () => {
+      const url = STATE.sample_count > 0 ? "/api/sample/clear" : "/api/sample/seed";
+      await fetch(url, { method: "POST" });
+      toast(STATE.sample_count > 0 ? "Sample data cleared" : "Sample data loaded");
+      await loadData();
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
