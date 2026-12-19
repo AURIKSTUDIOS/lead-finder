@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import json
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,41 @@ def init_db(db_path: str | Path) -> None:
             ("replied - question", LEGACY_REPLIED_STATUS),
         )
         conn.commit()
+
+
+def clean_research_observations(db_path: str | Path) -> int:
+    """One-time cleanup: blank observation_text copied from private research fields.
+
+    Idempotent — once the values are blank there is nothing left to clear. No lead
+    rows are deleted and no columns are added, renamed or dropped.
+    """
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, observation_text, reason, budget_reason, budget_signals, "
+            "notes, suggested_opening_line FROM leads "
+            "WHERE observation_text IS NOT NULL AND observation_text <> ''"
+        ).fetchall()
+        cleared = 0
+        for row in rows:
+            obs = re.sub(r"\s+", " ", str(row["observation_text"] or "").strip().lower())
+            if not obs:
+                continue
+            sources = [
+                re.sub(r"\s+", " ", str(row[field] or "").strip().lower())
+                for field in ("reason", "budget_reason", "budget_signals", "notes", "suggested_opening_line")
+            ]
+            match = any(
+                src and (obs == src or (len(src) >= 20 and src in obs) or (len(obs) >= 20 and obs in src))
+                for src in sources
+            )
+            if match:
+                conn.execute("UPDATE leads SET observation_text = '' WHERE id = ?", (row["id"],))
+                cleared += 1
+        conn.commit()
+        return cleared
+    finally:
+        conn.close()
 
 
 def is_hot_lead(lead: dict[str, Any]) -> bool:

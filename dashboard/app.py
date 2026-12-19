@@ -53,6 +53,7 @@ from src.db import (
     VALID_OFFER_TYPES,
     VALID_STATUSES,
     delete_lead,
+    clean_research_observations,
     delete_sample_leads,
     export_csv,
     init_db,
@@ -62,22 +63,36 @@ from src.db import (
     update_lead,
 )
 from src.messaging import (
+    ASSET_PLACEHOLDER,
     DEFAULT_FOLLOWUP_VALUE,
     DEFAULT_OFFER_ASSETS,
     DEFAULT_OFFER_PROBLEMS,
     DEFAULT_TEMPLATES,
+    FOLLOWUP_NOUN_HINT,
+    FOLLOWUP_PLACEHOLDER,
     GUARANTEE_LABELS,
     GUARANTEE_NOTE,
     GUARANTEE_TYPES,
+    LENGTH_HINT,
+    NOUN_PHRASE_HINT,
+    OBSERVATION_PLACEHOLDER,
+    OUTCOME_WARNING,
+    PROBLEM_PLACEHOLDER,
+    WATCH_LABEL,
     build_followup_message,
     build_opage_message,
+    copy_checklist,
     format_guarantee,
     has_llm_key,
     has_outcome_guarantee,
     is_x_warm,
+    longest_field_hint,
     message_warnings,
     polish_wording,
+    research_notes_from_lead,
     suggestions_from_lead,
+    validate_noun_phrase,
+    validate_observation,
     word_count_info,
 )
 from src.seed import seed_sample_data
@@ -234,6 +249,13 @@ st.markdown(
     .bento-dot.green { background: #00D632; box-shadow: 0 0 8px var(--cash-glow); }
     .bento-dot.amber { background: #F59E0B; box-shadow: 0 0 8px rgba(245, 158, 11, 0.45); }
     .bento-dot.red { background: #FF1A1A; box-shadow: 0 0 8px var(--crimson-glow); }
+    /* Text areas: sensible minimum, vertical resize, never clipped. */
+    div[data-testid="stTextArea"] textarea {
+        min-height: 96px !important;
+        resize: vertical !important;
+        line-height: 1.45;
+        overflow-y: auto;
+    }
     .opener-wrap {
         background: rgba(255, 255, 255, 0.04);
         border: 1px solid rgba(255, 255, 255, 0.12);
@@ -334,6 +356,36 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# Keep every text area tall enough for its content at both wide and narrow widths.
+components.html(
+    """
+    <script>
+    (function () {
+      function resize(t) {
+        t.style.height = 'auto';
+        t.style.height = Math.max(96, t.scrollHeight + 4) + 'px';
+      }
+      function fit() {
+        try {
+          var doc = (window.parent && window.parent.document) ? window.parent.document : document;
+          doc.querySelectorAll('[data-testid="stTextArea"] textarea').forEach(function (t) {
+            if (!t.dataset.opageFit) {
+              t.dataset.opageFit = '1';
+              t.style.resize = 'vertical';
+              t.addEventListener('input', function () { resize(t); });
+            }
+            resize(t);
+          });
+        } catch (e) {}
+      }
+      fit();
+      setInterval(fit, 900);
+    })();
+    </script>
+    """,
+    height=0,
+)
+
 
 def _parse_date_safe(val: str | None) -> dt.date | None:
     if not val:
@@ -364,7 +416,14 @@ if not Path(DB_PATH).exists() and _SEED_DB.exists():
     shutil.copy2(_SEED_DB, DB_PATH)
 
 init_db(DB_PATH)
+_cleared_research = clean_research_observations(DB_PATH)
 leads = list_leads(DB_PATH)
+if "research_cleanup_notified" not in st.session_state:
+    st.caption(
+        f"Research-note cleanup: {_cleared_research} observation field(s) cleared. "
+        "Private research notes are never placed in a message."
+    )
+    st.session_state["research_cleanup_notified"] = True
 sample_count = sum(1 for l in leads if l.get("is_sample"))
 m = compute_goal_metrics(leads, goal_cfg)
 
@@ -463,8 +522,9 @@ st.caption(f"Example: {m['funnel_example']} · {m['warm_note']}")
 # Collapsible Message / Outreach settings (persisted to config.yaml)
 with st.expander("✉️ Message settings & safety limits", expanded=False):
     st.caption(
-        "Offer defaults and templates below are editable. Prefilled inputs are only "
-        "SUGGESTIONS — review every message before copying. Nothing is auto-sent."
+        "Offer phrasing and templates below are editable. They never auto-fill the "
+        "Observation, Problem or Asset fields — review every message before copying. "
+        "Nothing is auto-sent."
     )
     with st.form("message_settings_form"):
         st.markdown("**Offer-specific default phrasing**")
@@ -491,7 +551,11 @@ with st.expander("✉️ Message settings & safety limits", expanded=False):
             )
 
         st.markdown("**Platform templates**")
-        st.caption("Available fields: {name}, {observation}, {problem}, {asset}, {guarantee} (and {new_value} for follow-up).")
+        st.caption(
+            "Available fields: {name}, {observation}, {problem}, {sample_sentence}, "
+            "{guarantee} (and {new_value} for follow-up). The sample sentence is never "
+            "constructed from private research notes."
+        )
         edit_templates = {}
         for tkey in ("X", "YouTube", "followup"):
             edit_templates[tkey] = st.text_area(
@@ -929,12 +993,13 @@ with tab_leads:
                         f"Score **{lead_row['score']}/10** · {budget_tag} ({lead_row.get('budget_estimate', 'medium')})"
                     )
                     st.markdown(f"**Link:** [{lead_row['link']}]({lead_row['link']})")
-                    if lead_row.get("budget_reason"):
-                        st.caption(f"**Budget:** {lead_row['budget_reason']}")
-                    if lead_row.get("red_flags"):
-                        st.caption(f"**Red flags:** {', '.join(lead_row['red_flags'])}")
-                    if lead_row.get("reason"):
-                        st.caption(f"**Why:** {lead_row['reason']}")
+                    with st.expander("Research notes (private, never sent)", expanded=False):
+                        _research = research_notes_from_lead(lead_row)
+                        if _research:
+                            for _label, _text in _research:
+                                st.caption(f"**{_label}:** {_text}")
+                        else:
+                            st.caption("No research notes stored for this lead.")
 
                     # ---- O.P.A.G.E. first-message builder ----
                     today_date = dt.date.today()
@@ -955,9 +1020,17 @@ with tab_leads:
                         "custom_guarantee": f"gcust_{sel_id}",
                         "followup_new_value": f"fnv_{sel_id}",
                     }
-                    _init_state(skeys["observation"], lead_row.get("observation_text") or sugg["observation"])
-                    _init_state(skeys["problem"], lead_row.get("problem_text") or sugg["problem"])
-                    _init_state(skeys["asset"], lead_row.get("asset_text") or sugg["asset"])
+                    # O/P/A never inherit private research fields. Only a previously
+                    # saved, valid value is restored; research text was cleaned above.
+                    _saved_obs = str(lead_row.get("observation_text") or "").strip()
+                    if _saved_obs and validate_observation(_saved_obs, lead_row["name_handle"]):
+                        _saved_obs = ""
+                    _saved_asset = str(lead_row.get("asset_text") or "").strip()
+                    if _saved_asset and validate_noun_phrase(_saved_asset):
+                        _saved_asset = ""
+                    _init_state(skeys["observation"], _saved_obs or sugg["observation"])
+                    _init_state(skeys["problem"], str(lead_row.get("problem_text") or "").strip() or sugg["problem"])
+                    _init_state(skeys["asset"], _saved_asset or sugg["asset"])
                     _init_state(skeys["guarantee_type"], lead_row.get("guarantee_type") or "pay_after_approval")
                     _init_state(skeys["guarantee_days"], int(lead_row.get("guarantee_days") or 5))
                     _init_state(skeys["guarantee_discount_pct"], int(lead_row.get("guarantee_discount_pct") or 20))
@@ -965,20 +1038,38 @@ with tab_leads:
                     _init_state(skeys["custom_guarantee"], lead_row.get("custom_guarantee_text") or "")
                     _init_state(skeys["followup_new_value"], lead_row.get("followup_new_value") or sugg["followup_new_value"])
 
-                    with st.expander("💡 SUGGESTIONS (review before copying)", expanded=False):
-                        st.caption(
-                            "Prefilled from your notes / Why / offer type. Suggestions only — "
-                            "no facts are invented. Edit before copying."
-                        )
-                        st.markdown(f"**Observation:** {html.escape(sugg['observation'] or '(none)')}")
-                        st.markdown(f"**Problem:** {html.escape(sugg['problem'])}")
-                        st.markdown(f"**Asset:** {html.escape(sugg['asset'])}")
-                        st.markdown(f"**Follow-up value:** {html.escape(sugg['followup_new_value'])}")
-
                     st.markdown("**O.P.A.G.E. first message**")
-                    observation = st.text_area("O · Observation (specific, from their post)", key=skeys["observation"], height=70)
-                    problem = st.text_area("P · Problem / opportunity", key=skeys["problem"], height=60)
-                    asset = st.text_area("A · Free asset (one, matched)", key=skeys["asset"], height=60)
+                    st.caption(
+                        "All three fields start empty. Write them from their content, not from "
+                        "the private research notes above."
+                    )
+                    st.markdown(WATCH_LABEL)
+                    observation = st.text_area(
+                        "O · Observation (specific, from their post)",
+                        key=skeys["observation"], height=120,
+                        placeholder=OBSERVATION_PLACEHOLDER,
+                    )
+                    problem = st.text_area(
+                        "P · Problem / opportunity",
+                        key=skeys["problem"], height=100,
+                        placeholder=PROBLEM_PLACEHOLDER,
+                    )
+                    asset = st.text_area(
+                        "A · Free asset (noun phrase, one, matched)",
+                        key=skeys["asset"], height=100,
+                        placeholder=ASSET_PLACEHOLDER,
+                    )
+
+                    watched = st.checkbox("I watched or read this content", key=f"watched_{sel_id}", value=False)
+                    sample_made = st.checkbox("Sample already made", key=f"samplemade_{sel_id}", value=False)
+                    asset_matches = st.checkbox("Asset matches my observation", key=f"assetmatch_{sel_id}", value=False)
+
+                    obs_reasons = validate_observation(observation, lead_row["name_handle"])
+                    for reason in obs_reasons:
+                        st.error(reason)
+                    asset_reason = validate_noun_phrase(asset)
+                    if asset_reason:
+                        st.error(asset_reason)
 
                     gt = st.selectbox(
                         "G · Guarantee",
@@ -986,18 +1077,40 @@ with tab_leads:
                         format_func=lambda x: GUARANTEE_LABELS[x],
                         key=skeys["guarantee_type"],
                     )
-                    gp1, gp2, gp3 = st.columns(3)
-                    gd = gp1.number_input("Delivery days (N)", min_value=1, max_value=90, step=1, key=skeys["guarantee_days"])
-                    gdisc = gp2.number_input("Late discount % (X)", min_value=1, max_value=100, step=1, key=skeys["guarantee_discount_pct"])
-                    gr = gp3.number_input("Revision rounds (N)", min_value=1, max_value=20, step=1, key=skeys["guarantee_revisions"])
-                    gcust = st.text_input("Custom guarantee (optional)", key=skeys["custom_guarantee"])
+                    gd = int(st.session_state[skeys["guarantee_days"]])
+                    gdisc = int(st.session_state[skeys["guarantee_discount_pct"]])
+                    gr = int(st.session_state[skeys["guarantee_revisions"]])
+                    if gt == "delivery_time":
+                        gp1, gp2 = st.columns(2)
+                        gd = gp1.number_input(
+                            "Delivery days (N)", min_value=1, max_value=90, step=1,
+                            key=skeys["guarantee_days"],
+                        )
+                        gdisc = gp2.number_input(
+                            "Late discount % (X)", min_value=1, max_value=100, step=1,
+                            key=skeys["guarantee_discount_pct"],
+                        )
+                    elif gt == "revision_cap":
+                        gr = st.number_input(
+                            "Revision rounds (N)", min_value=1, max_value=20, step=1,
+                            key=skeys["guarantee_revisions"],
+                        )
+                    gcust = st.text_input(
+                        "Custom guarantee (optional, overrides dropdown)",
+                        key=skeys["custom_guarantee"],
+                    )
                     st.caption(GUARANTEE_NOTE)
                     if has_outcome_guarantee(gcust):
-                        st.error(
-                            "This guarantees an outcome you can't control. Use a delivery, "
-                            "approval, revision or fit guarantee instead."
-                        )
-                    st.text_input("Follow-up new value (for the one follow-up)", key=skeys["followup_new_value"])
+                        st.error(OUTCOME_WARNING)
+
+                    followup_value = st.text_input(
+                        "Follow-up new value (noun phrase)",
+                        key=skeys["followup_new_value"],
+                        placeholder=FOLLOWUP_PLACEHOLDER,
+                    )
+                    fu_reason = validate_noun_phrase(followup_value, FOLLOWUP_NOUN_HINT)
+                    if fu_reason:
+                        st.error(fu_reason)
 
                     guarantee_line = format_guarantee(gt, gd, gdisc, gr, gcust)
                     message = build_opage_message(
@@ -1011,17 +1124,48 @@ with tab_leads:
                         guarantee_discount_pct=gdisc,
                         guarantee_revisions=gr,
                         custom_guarantee=gcust,
+                        sample_already_made=sample_made,
                         templates=msg_templates,
                     )
                     wc, wc_status = word_count_info(message)
                     warnings = message_warnings(message, lead_row["platform"], gcust)
-                    can_copy = bool((observation or "").strip())
+                    if wc > 70:
+                        _hint = longest_field_hint(
+                            observation,
+                            problem,
+                            ("I made " if sample_made else "I can put together ") + (asset or "") + " as a free sample",
+                            guarantee_line,
+                        )
+                        if _hint:
+                            st.caption(_hint)
+
+                    checklist = copy_checklist(
+                        observation=observation,
+                        name_handle=lead_row["name_handle"],
+                        guarantee=guarantee_line,
+                        message=message,
+                        platform=lead_row["platform"],
+                        custom_guarantee=gcust,
+                    )
+                    checklist.insert(
+                        1,
+                        {"label": "Asset matches my observation", "ok": bool(asset_matches)},
+                    )
+                    can_copy = (
+                        watched
+                        and not obs_reasons
+                        and not asset_reason
+                        and all(item["ok"] for item in checklist)
+                    )
+                    st.markdown("**Checklist before copying**")
+                    for item in checklist:
+                        st.caption(("✅ " if item["ok"] else "⬜ ") + item["label"])
 
                     wc_color = {"green": "#00D632", "amber": "#F59E0B", "red": "#FF1A1A"}[wc_status]
                     st.markdown(
                         f'<div style="display:flex;justify-content:space-between;align-items:center;margin:0.4rem 0;">'
                         f'<span style="font-size:0.72rem;color:rgba(255,255,255,0.6);">Full message (scroll if long)</span>'
-                        f'<span style="font-family:JetBrains Mono, monospace;font-size:0.72rem;font-weight:700;color:{wc_color};">{wc} words · {wc_status}</span>'
+                        f'<span style="font-family:JetBrains Mono, monospace;font-size:0.72rem;font-weight:700;color:{wc_color};">{wc} words · {wc_status} · {LENGTH_HINT}</span>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
@@ -1032,7 +1176,12 @@ with tab_leads:
                     for w in warnings:
                         st.warning(w)
                     if not can_copy:
-                        st.warning("Add a specific observation before copying.")
+                        if not observation.strip() or obs_reasons:
+                            st.warning("Add a specific observation before copying.")
+                        elif not watched:
+                            st.warning("Tick 'I watched or read this content' before copying.")
+                        else:
+                            st.warning("Fix the unchecked items in the checklist before copying.")
 
                     # Optional AI polish — only when a key is already configured.
                     polished = st.session_state.get(f"polished_{sel_id}")
@@ -1090,9 +1239,9 @@ with tab_leads:
                     cb1, cb2 = st.columns(2)
                     if cb1.button("📋 Copy message", key=f"cm_{sel_id}", disabled=not can_copy, use_container_width=True):
                         st.session_state["pending_copy_text"] = final_msg
-                        st.session_state["pending_copy_msg"] = "Copied!"
+                        st.session_state["pending_copy_msg"] = "Copied"
                         st.rerun()
-                    if cb2.button("📋 Copy & mark contacted", key=f"cmc_{sel_id}", type="primary", disabled=not can_copy, use_container_width=True):
+                    if cb2.button("📋 Copy and mark contacted", key=f"cmc_{sel_id}", type="primary", disabled=not can_copy, use_container_width=True):
                         _save_message_fields()
                         update_lead(
                             DB_PATH,
@@ -1105,7 +1254,7 @@ with tab_leads:
                         )
                         export_csv(DB_PATH, CSV_PATH)
                         st.session_state["pending_copy_text"] = final_msg
-                        st.session_state["pending_copy_msg"] = f"Copied & marked #{sel_id} contacted (follow-up {follow_due_iso})."
+                        st.session_state["pending_copy_msg"] = f"Copied and marked #{sel_id} contacted (follow-up {follow_due_iso})."
                         st.rerun()
 
                     if st.session_state.get("pending_copy_msg"):
@@ -1339,7 +1488,14 @@ with tab_followup:
 
                 fk = f"fu_val_{did}"
                 _init_state(fk, dl.get("followup_new_value") or "")
-                new_value = st.text_input("New value to add (required)", key=fk)
+                new_value = st.text_input(
+                    "New value to add (noun phrase, required)",
+                    key=fk,
+                    placeholder=FOLLOWUP_PLACEHOLDER,
+                )
+                fu_reason = validate_noun_phrase(new_value, FOLLOWUP_NOUN_HINT)
+                if fu_reason:
+                    st.error(fu_reason)
                 preview = build_followup_message(
                     name_handle=dl["name_handle"],
                     new_value=(new_value or "").strip() or "{new_value}",
@@ -1354,7 +1510,7 @@ with tab_followup:
                     "📋 Copy follow-up & mark sent",
                     key=f"fusend_{did}",
                     type="primary",
-                    disabled=not (new_value or "").strip(),
+                    disabled=(not (new_value or "").strip()) or bool(fu_reason),
                     use_container_width=True,
                 ):
                     update_lead(
