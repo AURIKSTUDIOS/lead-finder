@@ -1,4 +1,4 @@
-"""Goal pacing, backward outreach math, forecasts, milestones, and offer-type analytics."""
+"""Goal pacing, backward outreach math, forecasts, milestones, and reply-quality analytics."""
 
 from __future__ import annotations
 
@@ -8,7 +8,16 @@ from typing import Any
 
 import pandas as pd
 
-from .db import VALID_OFFER_TYPES
+from .db import (
+    CONTACTED_STATUSES,
+    POSITIVE_REPLY_STATUSES,
+    REPLY_STATUSES,
+    VALID_OFFER_TYPES,
+)
+from .messaging import is_x_warm
+
+_FUNNEL_FORMULA = "Contacts needed per week = deals needed per week / (positive reply rate x deal rate)"
+_WARM_NOTE = "Warm leads convert better, so fewer, warmer contacts may beat a larger cold list."
 
 
 def _to_date(val: Any) -> dt.date | None:
@@ -29,21 +38,56 @@ def _pace_color(diff_pct: float) -> str:
     return "red"
 
 
+def _is_contacted(lead: dict[str, Any]) -> bool:
+    return lead.get("status") in CONTACTED_STATUSES
+
+
+def _is_replied(lead: dict[str, Any]) -> bool:
+    return lead.get("status") in REPLY_STATUSES
+
+
+def _is_positive(lead: dict[str, Any]) -> bool:
+    return lead.get("status") in POSITIVE_REPLY_STATUSES
+
+
+def _is_positive_or_better(lead: dict[str, Any]) -> bool:
+    return lead.get("status") in ("replied - interested", "negotiating", "won")
+
+
+def _is_won(lead: dict[str, Any]) -> bool:
+    return lead.get("status") == "won"
+
+
+def _length_bucket(word_count: int) -> str:
+    if not word_count:
+        return "Not set"
+    if 50 <= word_count <= 70:
+        return "50-70 (green)"
+    if 40 <= word_count <= 49:
+        return "40-49 (amber)"
+    if 71 <= word_count <= 90:
+        return "71-90 (amber)"
+    return "Outside 40-90 (red)"
+
+
 def compute_goal_metrics(
     leads: list[dict[str, Any]],
     goal_cfg: dict[str, Any],
     today: dt.date | None = None,
 ) -> dict[str, Any]:
-    """Compute all Money Goal Tracker metrics from leads and config.yaml."""
+    """Compute all Money Goal Tracker metrics from leads and config.yaml.
+
+    This is the single shared funnel function used by both Dashboard views.
+    """
     today = today or dt.date.today()
     goal_amount = float(goal_cfg.get("amount", 14000))
     deadline = _to_date(goal_cfg.get("deadline")) or dt.date(2027, 8, 31)
     milestones_targets = [float(m) for m in goal_cfg.get("milestones", [1000, 3000, 5000, 7000, 10000, 14000])]
     behind_warn_pct = float(goal_cfg.get("behind_pace_warning_pct", 15))
     defaults = goal_cfg.get("defaults", {})
-    default_reply_rate = float(defaults.get("reply_rate", 0.15))
+    default_reply_rate = float(defaults.get("reply_rate", 0.06))
     default_reply_to_deal_rate = float(
-        defaults.get("reply_to_deal_rate", defaults.get("win_rate", 0.25))
+        defaults.get("reply_to_deal_rate", defaults.get("win_rate", 0.30))
     )
     default_avg_deal = float(defaults.get("avg_deal_size", 400.0))
 
@@ -53,15 +97,13 @@ def compute_goal_metrics(
     pct_complete = min(100.0, (cash_earned / goal_amount * 100.0) if goal_amount > 0 else 0.0)
 
     open_pipeline_value = sum(
-        float(l.get("deal_value") or 0.0)
-        for l in leads
-        if l.get("status") in ("replied", "negotiating")
+        float(l.get("deal_value") or 0.0) for l in leads if l.get("status") in ("negotiating", "replied - interested")
     )
     total_deal_value = sum(float(l.get("deal_value") or 0.0) for l in leads)
     outstanding_payments = sum(
         max(0.0, float(l.get("deal_value") or 0.0) - float(l.get("amount_paid") or 0.0))
         for l in leads
-        if l.get("status") == "won"
+        if _is_won(l)
     )
 
     # Time & pacing
@@ -72,7 +114,6 @@ def compute_goal_metrics(
     req_weekly = remaining / weeks_remaining
     req_monthly = remaining / months_remaining
 
-    # Determine start date for straight-line pacing
     candidate_dates = [
         d
         for l in leads
@@ -92,45 +133,46 @@ def compute_goal_metrics(
     is_getting_started = days_of_data < 7
     is_behind_warning = (not is_getting_started) and (pace_diff_pct < -behind_warn_pct)
 
-    # Funnel rates (replace defaults once threshold sample sizes exist)
-    contacted_leads = [
-        l for l in leads if l.get("status") in ("contacted", "replied", "negotiating", "won", "lost")
-    ]
-    replied_leads = [l for l in leads if l.get("status") in ("replied", "negotiating", "won")]
-    won_leads = [l for l in leads if l.get("status") == "won"]
+    # Reply quality counts (positive replies are tracked separately from all replies)
+    contacted_leads = [l for l in leads if _is_contacted(l)]
+    replied_leads = [l for l in leads if _is_replied(l)]
+    positive_leads = [l for l in leads if _is_positive(l)]
+    positive_or_better = [l for l in leads if _is_positive_or_better(l)]
+    won_leads = [l for l in leads if _is_won(l)]
 
     n_contacted = len(contacted_leads)
     n_replied = len(replied_leads)
+    n_positive = len(positive_leads)
+    n_positive_or_better = len(positive_or_better)
     n_won = len(won_leads)
 
     real_reply_rate = (n_replied / n_contacted) if n_contacted > 0 else 0.0
-    real_reply_to_deal_rate = (n_won / n_replied) if n_replied > 0 else 0.0
+    real_positive_reply_rate = (n_positive / n_contacted) if n_contacted > 0 else 0.0
+    real_reply_to_deal_rate = (n_won / n_positive_or_better) if n_positive_or_better > 0 else 0.0
     real_win_rate = (n_won / n_contacted) if n_contacted > 0 else 0.0
     won_deals = [float(l.get("deal_value") or l.get("amount_paid") or 0.0) for l in won_leads]
     real_avg_deal = (sum(won_deals) / len(won_deals)) if won_deals and sum(won_deals) > 0 else 0.0
 
-    using_real_reply = n_contacted >= 20
-    using_real_reply_to_deal = n_replied >= 5
+    # Real-data override only once there are enough sends AND enough positive replies.
+    using_real_rates = n_contacted >= 20 and n_positive >= 5
     using_real_avg_deal = real_avg_deal > 0
-
-    reply_rate_source = "using your real data" if using_real_reply else "using defaults"
-    reply_to_deal_source = "using your real data" if using_real_reply_to_deal else "using defaults"
+    rate_source = "using your real data" if using_real_rates else "using defaults"
     avg_deal_source = "using your real data" if using_real_avg_deal else "using defaults"
-    using_default_rates = not (using_real_reply and using_real_reply_to_deal)
+    using_default_rates = not using_real_rates
 
-    eff_reply_rate = max(0.01, real_reply_rate) if using_real_reply else default_reply_rate
+    eff_reply_rate = (
+        max(0.01, real_positive_reply_rate) if using_real_rates else default_reply_rate
+    )
     eff_reply_to_deal_rate = (
-        max(0.01, real_reply_to_deal_rate)
-        if using_real_reply_to_deal
-        else default_reply_to_deal_rate
+        max(0.01, real_reply_to_deal_rate) if using_real_rates else default_reply_to_deal_rate
     )
     eff_conversion_rate = eff_reply_rate * eff_reply_to_deal_rate
     eff_win_rate = eff_conversion_rate
     eff_avg_deal = real_avg_deal if using_real_avg_deal else default_avg_deal
 
-    # Working backwards from funnel:
-    # deals_needed = remaining / avg_deal; deals_per_week = deals_needed / weeks_remaining
-    # contacts_per_week = deals_per_week / (reply_rate * reply_to_deal_rate)
+    # Working backwards from the funnel:
+    # deals_per_week = (remaining / avg_deal) / weeks_remaining
+    # contacts_per_week = deals_per_week / (positive reply rate x positive-to-deal rate)
     deals_needed = (remaining / eff_avg_deal) if eff_avg_deal > 0 else 0.0
     deals_per_week = (deals_needed / weeks_remaining) if weeks_remaining > 0 else 0.0
     contacts_needed_per_week = (
@@ -138,23 +180,23 @@ def compute_goal_metrics(
     )
     daily_outreach_target = contacts_needed_per_week / 5.0
     outreach_formula_caption = (
-        f"{math.ceil(deals_needed)} deals needed ÷ {weeks_remaining:.1f} weeks "
-        f"÷ {eff_conversion_rate * 100:.2f}% conversion = {contacts_needed_per_week:.1f} contacts/week"
+        f"{_FUNNEL_FORMULA} "
+        f"{deals_per_week:.1f} deals/week ÷ ({eff_reply_rate * 100:.0f}% × "
+        f"{eff_reply_to_deal_rate * 100:.0f}%) = about {contacts_needed_per_week:.0f} contacts/week"
+    )
+    example_deals = 1.0
+    example_contacts = math.ceil(example_deals / (default_reply_rate * default_reply_to_deal_rate))
+    funnel_example = (
+        f"{example_deals:.0f} deal/week / ({default_reply_rate * 100:.0f}% x "
+        f"{default_reply_to_deal_rate * 100:.0f}%) = about {example_contacts} contacts/week"
     )
 
     week_start = today - dt.timedelta(days=today.weekday())
     contacted_this_week = sum(
-        1
-        for l in leads
-        if (_to_date(l.get("date_contacted")) or dt.date.min) >= week_start
+        1 for l in leads if (_to_date(l.get("date_contacted")) or dt.date.min) >= week_start
     )
-    contacted_today = sum(
-        1
-        for l in leads
-        if _to_date(l.get("date_contacted")) == today
-    )
+    contacted_today = sum(1 for l in leads if _to_date(l.get("date_contacted")) == today)
 
-    # Consistent status dot colors across all cards
     pace_color = _pace_color(pace_diff_pct)
     outreach_pct_diff = (
         ((contacted_this_week - contacts_needed_per_week) / contacts_needed_per_week * 100.0)
@@ -163,24 +205,22 @@ def compute_goal_metrics(
     )
     outreach_color = _pace_color(outreach_pct_diff)
     forecast_pct_diff = (
-        (( (cash_earned / elapsed_days * total_span_days) - goal_amount) / goal_amount * 100.0)
+        (((cash_earned / elapsed_days * total_span_days) - goal_amount) / goal_amount * 100.0)
         if goal_amount > 0 and elapsed_days > 0
         else -100.0
     )
     forecast_color = _pace_color(forecast_pct_diff)
-    pipeline_color = "green" if open_pipeline_value >= req_weekly else ("amber" if open_pipeline_value > 0 else pace_color)
+    pipeline_color = (
+        "green" if open_pipeline_value >= req_weekly else ("amber" if open_pipeline_value > 0 else pace_color)
+    )
 
-    # Forecast
     daily_pace = cash_earned / elapsed_days if elapsed_days > 0 else 0.0
     projected_total_at_pace = daily_pace * total_span_days
     negotiating_value = sum(
-        float(l.get("deal_value") or 0.0)
-        for l in leads
-        if l.get("status") == "negotiating"
+        float(l.get("deal_value") or 0.0) for l in leads if l.get("status") == "negotiating"
     )
     projected_pipeline_rev = negotiating_value * eff_win_rate
 
-    # Milestones chronological check
     paid_events: list[tuple[dt.date, float]] = []
     for l in leads:
         amt = float(l.get("amount_paid") or 0.0)
@@ -232,8 +272,11 @@ def compute_goal_metrics(
         "n_found": len(leads),
         "n_contacted": n_contacted,
         "n_replied": n_replied,
+        "n_positive": n_positive,
+        "n_positive_or_better": n_positive_or_better,
         "n_won": n_won,
         "real_reply_rate": real_reply_rate,
+        "real_positive_reply_rate": real_positive_reply_rate,
         "real_reply_to_deal_rate": real_reply_to_deal_rate,
         "real_win_rate": real_win_rate,
         "real_avg_deal": real_avg_deal,
@@ -242,8 +285,8 @@ def compute_goal_metrics(
         "eff_conversion_rate": eff_conversion_rate,
         "eff_win_rate": eff_win_rate,
         "eff_avg_deal": eff_avg_deal,
-        "reply_rate_source": reply_rate_source,
-        "reply_to_deal_source": reply_to_deal_source,
+        "reply_rate_source": rate_source,
+        "reply_to_deal_source": rate_source,
         "avg_deal_source": avg_deal_source,
         "using_default_rates": using_default_rates,
         "deals_needed": deals_needed,
@@ -252,11 +295,91 @@ def compute_goal_metrics(
         "contacts_needed_per_week": contacts_needed_per_week,
         "daily_outreach_target": daily_outreach_target,
         "outreach_formula_caption": outreach_formula_caption,
+        "funnel_formula_plain": _FUNNEL_FORMULA,
+        "funnel_example": funnel_example,
+        "warm_note": _WARM_NOTE,
         "contacted_this_week": contacted_this_week,
         "contacted_today": contacted_today,
         "projected_total_at_pace": projected_total_at_pace,
         "projected_pipeline_rev": projected_pipeline_rev,
         "milestones": milestones,
+    }
+
+
+def _quality_rows(groups: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for label, subset in groups:
+        sent = sum(1 for l in subset if _is_contacted(l))
+        replies = sum(1 for l in subset if _is_replied(l))
+        positive = sum(1 for l in subset if _is_positive(l))
+        won = sum(1 for l in subset if _is_won(l))
+        rows.append(
+            {
+                "Group": label,
+                "Sent": sent,
+                "Replies": replies,
+                "Reply Rate (%)": round((replies / sent * 100.0) if sent else 0.0, 1),
+                "Positive": positive,
+                "Positive Rate (%)": round((positive / sent * 100.0) if sent else 0.0, 1),
+                "Positive→Deal (%)": round((won / positive * 100.0) if positive else 0.0, 1),
+                "Deals Won": won,
+            }
+        )
+    return rows
+
+
+def _by_field(leads: list[dict[str, Any]], field: str, prefix: str, keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    groups = [(f"{prefix}: {k}", [l for l in leads if (l.get(field) or "other") == k]) for k in keys]
+    return _quality_rows(groups)
+
+
+def compute_reply_quality(leads: list[dict[str, Any]]) -> dict[str, pd.DataFrame]:
+    """Return positive-reply breakdowns by platform, offer, guarantee, length and warmth."""
+    guarantee_keys = tuple(
+        sorted({(l.get("guarantee_type") or "pay_after_approval") for l in leads})
+    )
+    guarantee_groups = [
+        (f"Guarantee: {g}".replace("_", " "), [l for l in leads if (l.get("guarantee_type") or "pay_after_approval") == g])
+        for g in guarantee_keys
+    ]
+
+    bucket_keys = ("50-70 (green)", "40-49 (amber)", "71-90 (amber)", "Outside 40-90 (red)", "Not set")
+    length_groups = [
+        (f"Length: {b}", [l for l in leads if _length_bucket(int(l.get("message_word_count") or 0)) == b])
+        for b in bucket_keys
+    ]
+
+    x_leads = [l for l in leads if str(l.get("platform") or "").lower() in ("x", "twitter")]
+    warm_groups = [
+        ("Warmth: Warm (X)", [l for l in x_leads if is_x_warm(l)[0]]),
+        ("Warmth: Cold (X)", [l for l in x_leads if not is_x_warm(l)[0]]),
+        ("Warmth: Not X", [l for l in leads if l not in x_leads]),
+    ]
+
+    all_rows = (
+        _quality_rows([(f"All: All leads", leads)])
+        + _by_field(leads, "platform", "Platform", tuple(sorted({str(l.get("platform") or "Other") for l in leads})))
+        + _by_field(leads, "offer_type", "Offer", VALID_OFFER_TYPES)
+        + _quality_rows(guarantee_groups)
+        + _quality_rows(length_groups)
+        + _quality_rows(warm_groups)
+    )
+    qualifying = [r for r in all_rows if r["Sent"] >= 10]
+    whats_working = pd.DataFrame(
+        sorted(qualifying, key=lambda r: (r["Positive Rate (%)"], r["Sent"]), reverse=True)
+    )
+    if whats_working.empty:
+        whats_working = pd.DataFrame(
+            columns=["Group", "Sent", "Replies", "Reply Rate (%)", "Positive", "Positive Rate (%)", "Positive→Deal (%)", "Deals Won"]
+        )
+
+    return {
+        "by_platform": pd.DataFrame(_by_field(leads, "platform", "Platform", tuple(sorted({str(l.get("platform") or "Other") for l in leads})))),
+        "by_offer_type": pd.DataFrame(_by_field(leads, "offer_type", "Offer", VALID_OFFER_TYPES)),
+        "by_guarantee_type": pd.DataFrame(_quality_rows(guarantee_groups)),
+        "by_length_bucket": pd.DataFrame(_quality_rows(length_groups)),
+        "by_warm_cold": pd.DataFrame(_quality_rows(warm_groups)),
+        "whats_working": whats_working,
     }
 
 
@@ -269,10 +392,8 @@ def compute_offer_breakdown(
     rows: list[dict[str, Any]] = []
     for offer in VALID_OFFER_TYPES:
         subset = [l for l in leads if (l.get("offer_type") or "other") == offer]
-        contacted = [
-            l for l in subset if l.get("status") in ("contacted", "replied", "negotiating", "won", "lost")
-        ]
-        won = [l for l in subset if l.get("status") == "won"]
+        contacted = [l for l in subset if _is_contacted(l)]
+        won = [l for l in subset if _is_won(l)]
         rev = sum(float(l.get("amount_paid") or 0.0) for l in subset)
         deal_vals = [float(l.get("deal_value") or l.get("amount_paid") or 0.0) for l in won]
         avg_deal = (sum(deal_vals) / len(deal_vals)) if deal_vals and sum(deal_vals) > 0 else 0.0
@@ -322,9 +443,10 @@ def compute_persona_performance(leads: list[dict[str, Any]]) -> dict[str, list[d
         rows: list[dict[str, Any]] = []
         for k in keys:
             sub = [l for l in leads if (l.get(field) or "other") == k]
-            contacted = [l for l in sub if l.get("status") in ("contacted", "replied", "negotiating", "won", "lost")]
-            replied = [l for l in sub if l.get("status") in ("replied", "negotiating", "won")]
-            won = [l for l in sub if l.get("status") == "won"]
+            contacted = [l for l in sub if _is_contacted(l)]
+            replied = [l for l in sub if _is_replied(l)]
+            positive = [l for l in sub if _is_positive(l)]
+            won = [l for l in sub if _is_won(l)]
             rev = sum(float(l.get("amount_paid") or 0.0) for l in sub)
             n_c = len(contacted)
             rows.append(
@@ -333,6 +455,7 @@ def compute_persona_performance(leads: list[dict[str, Any]]) -> dict[str, list[d
                     "Leads": len(sub),
                     "Contacted": n_c,
                     "Reply Rate (%)": round((len(replied) / n_c * 100.0) if n_c else 0.0, 1),
+                    "Positive Rate (%)": round((len(positive) / n_c * 100.0) if n_c else 0.0, 1),
                     "Win Rate (%)": round((len(won) / n_c * 100.0) if n_c else 0.0, 1),
                     "Revenue ($)": round(rev, 2),
                 }

@@ -9,7 +9,30 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-VALID_STATUSES = ("new", "contacted", "replied", "negotiating", "won", "lost")
+VALID_STATUSES = (
+    "new",
+    "contacted",
+    "replied - interested",
+    "replied - not now",
+    "replied - no thanks",
+    "replied - question",
+    "negotiating",
+    "won",
+    "lost",
+    "closed - no reply",
+)
+# Legacy rows used a single "replied" status; they are migrated to "replied - question".
+LEGACY_REPLIED_STATUS = "replied"
+REPLY_STATUSES = (
+    "replied - interested",
+    "replied - not now",
+    "replied - no thanks",
+    "replied - question",
+    "negotiating",
+    "won",
+)
+POSITIVE_REPLY_STATUSES = ("replied - interested",)
+CONTACTED_STATUSES = tuple(s for s in VALID_STATUSES if s not in ("new",))
 VALID_OFFER_TYPES = ("VSL", "SaaS video", "social content", "other")
 VALID_PERSONA_FITS = ("best_fit", "ok", "poor")
 VALID_CLIENT_TYPES = ("coach", "saas", "youtuber", "agency", "other")
@@ -45,6 +68,25 @@ CREATE TABLE IF NOT EXISTS leads (
     budget_estimate TEXT DEFAULT 'medium',
     budget_reason TEXT DEFAULT '',
     red_flags TEXT DEFAULT '[]',
+    -- O.P.A.G.E. message builder inputs (all additive, with safe defaults)
+    observation_text TEXT DEFAULT '',
+    problem_text TEXT DEFAULT '',
+    asset_text TEXT DEFAULT '',
+    custom_guarantee_text TEXT DEFAULT '',
+    guarantee_type TEXT DEFAULT 'pay_after_approval',
+    guarantee_days INTEGER NOT NULL DEFAULT 5,
+    guarantee_discount_pct INTEGER NOT NULL DEFAULT 20,
+    guarantee_revisions INTEGER NOT NULL DEFAULT 3,
+    followup_new_value TEXT DEFAULT '',
+    followup_sent_date TEXT,
+    message_word_count INTEGER NOT NULL DEFAULT 0,
+    -- X warm-up tracker
+    warmup_replies_count INTEGER NOT NULL DEFAULT 0,
+    warmup_started_at TEXT,
+    last_warmup_at TEXT,
+    warmup_liked INTEGER NOT NULL DEFAULT 0,
+    warmup_replied INTEGER NOT NULL DEFAULT 0,
+    warmup_quote_posted INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -53,6 +95,7 @@ CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
 CREATE INDEX IF NOT EXISTS idx_leads_platform ON leads(platform);
 CREATE INDEX IF NOT EXISTS idx_leads_date_found ON leads(date_found);
 CREATE INDEX IF NOT EXISTS idx_leads_name_handle ON leads(name_handle);
+CREATE INDEX IF NOT EXISTS idx_leads_follow_up_date ON leads(follow_up_date);
 """
 
 MIGRATION_COLUMNS = {
@@ -63,6 +106,23 @@ MIGRATION_COLUMNS = {
     "budget_estimate": "TEXT DEFAULT 'medium'",
     "budget_reason": "TEXT DEFAULT ''",
     "red_flags": "TEXT DEFAULT '[]'",
+    "observation_text": "TEXT DEFAULT ''",
+    "problem_text": "TEXT DEFAULT ''",
+    "asset_text": "TEXT DEFAULT ''",
+    "custom_guarantee_text": "TEXT DEFAULT ''",
+    "guarantee_type": "TEXT DEFAULT 'pay_after_approval'",
+    "guarantee_days": "INTEGER NOT NULL DEFAULT 5",
+    "guarantee_discount_pct": "INTEGER NOT NULL DEFAULT 20",
+    "guarantee_revisions": "INTEGER NOT NULL DEFAULT 3",
+    "followup_new_value": "TEXT DEFAULT ''",
+    "followup_sent_date": "TEXT",
+    "message_word_count": "INTEGER NOT NULL DEFAULT 0",
+    "warmup_replies_count": "INTEGER NOT NULL DEFAULT 0",
+    "warmup_started_at": "TEXT",
+    "last_warmup_at": "TEXT",
+    "warmup_liked": "INTEGER NOT NULL DEFAULT 0",
+    "warmup_replied": "INTEGER NOT NULL DEFAULT 0",
+    "warmup_quote_posted": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
@@ -76,7 +136,11 @@ def get_connection(db_path: str | Path) -> sqlite3.Connection:
 
 
 def init_db(db_path: str | Path) -> None:
-    """Initialize the database schema and migrate any missing persona columns."""
+    """Initialize the schema, add missing columns, and migrate legacy reply statuses.
+
+    All migrations are additive/idempotent. The caller is responsible for backing up
+    the database file before schema changes (the app ships a pre-migration backup).
+    """
     with get_connection(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
         existing = {
@@ -85,6 +149,11 @@ def init_db(db_path: str | Path) -> None:
         for col, col_def in MIGRATION_COLUMNS.items():
             if col not in existing:
                 conn.execute(f"ALTER TABLE leads ADD COLUMN {col} {col_def}")
+        # Preserve old rows: a generic "replied" becomes the neutral question bucket.
+        conn.execute(
+            "UPDATE leads SET status = ? WHERE status = ?",
+            ("replied - question", LEGACY_REPLIED_STATUS),
+        )
         conn.commit()
 
 
@@ -161,6 +230,23 @@ def insert_lead(db_path: str | Path, lead: dict[str, Any]) -> int | None:
         str(lead.get("budget_estimate") or "medium"),
         str(lead.get("budget_reason") or ""),
         red_flags_json,
+        str(lead.get("observation_text") or ""),
+        str(lead.get("problem_text") or ""),
+        str(lead.get("asset_text") or ""),
+        str(lead.get("custom_guarantee_text") or ""),
+        str(lead.get("guarantee_type") or "pay_after_approval"),
+        int(lead.get("guarantee_days") or 5),
+        int(lead.get("guarantee_discount_pct") or 20),
+        int(lead.get("guarantee_revisions") or 3),
+        str(lead.get("followup_new_value") or ""),
+        lead.get("followup_sent_date") or None,
+        int(lead.get("message_word_count") or 0),
+        int(lead.get("warmup_replies_count") or 0),
+        lead.get("warmup_started_at") or None,
+        lead.get("last_warmup_at") or None,
+        1 if lead.get("warmup_liked") else 0,
+        1 if lead.get("warmup_replied") else 0,
+        1 if lead.get("warmup_quote_posted") else 0,
         now,
         now,
     )
@@ -173,8 +259,13 @@ def insert_lead(db_path: str | Path, lead: dict[str, Any]) -> int | None:
         deal_value, amount_paid, payment_date, notes, is_sample,
         persona_fit, client_type, size_tier, likely_budget_400_plus,
         budget_estimate, budget_reason, red_flags,
+        observation_text, problem_text, asset_text, custom_guarantee_text,
+        guarantee_type, guarantee_days, guarantee_discount_pct, guarantee_revisions,
+        followup_new_value, followup_sent_date, message_word_count,
+        warmup_replies_count, warmup_started_at, last_warmup_at,
+        warmup_liked, warmup_replied, warmup_quote_posted,
         created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """
     with get_connection(db_path) as conn:
         cur = conn.execute(sql, params)
@@ -196,6 +287,25 @@ def update_lead(db_path: str | Path, lead_id: int, updates: dict[str, Any]) -> N
         "niche",
         "score",
         "suggested_opening_line",
+        # O.P.A.G.E. builder inputs
+        "observation_text",
+        "problem_text",
+        "asset_text",
+        "custom_guarantee_text",
+        "guarantee_type",
+        "guarantee_days",
+        "guarantee_discount_pct",
+        "guarantee_revisions",
+        "followup_new_value",
+        "followup_sent_date",
+        "message_word_count",
+        # X warm-up tracker
+        "warmup_replies_count",
+        "warmup_started_at",
+        "last_warmup_at",
+        "warmup_liked",
+        "warmup_replied",
+        "warmup_quote_posted",
     }
     clean = {k: v for k, v in updates.items() if k in allowed}
     if not clean:
@@ -286,6 +396,23 @@ def export_csv(db_path: str | Path, csv_path: str | Path) -> Path:
         "payment_date",
         "notes",
         "is_sample",
+        "observation_text",
+        "problem_text",
+        "asset_text",
+        "custom_guarantee_text",
+        "guarantee_type",
+        "guarantee_days",
+        "guarantee_discount_pct",
+        "guarantee_revisions",
+        "followup_new_value",
+        "followup_sent_date",
+        "message_word_count",
+        "warmup_replies_count",
+        "warmup_started_at",
+        "last_warmup_at",
+        "warmup_liked",
+        "warmup_replied",
+        "warmup_quote_posted",
     ]
     with out.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")

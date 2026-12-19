@@ -25,19 +25,31 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import src.config as _src_config
 import src.analytics as _src_analytics
+import src.messaging as _src_messaging
 
-if not hasattr(_src_config, "save_goal_defaults"):
+if not hasattr(_src_config, "save_outreach_settings"):
     importlib.reload(_src_config)
 importlib.reload(_src_analytics)
+if not hasattr(_src_messaging, "polish_wording"):
+    importlib.reload(_src_messaging)
 
 from src.analytics import (
     compute_goal_metrics,
     compute_monthly_revenue,
     compute_offer_breakdown,
     compute_persona_performance,
+    compute_reply_quality,
 )
-from src.config import load_config, save_goal_defaults
+from src.config import (
+    load_config,
+    reset_outreach_settings,
+    save_goal_defaults,
+    save_outreach_settings,
+)
 from src.db import (
+    CONTACTED_STATUSES,
+    POSITIVE_REPLY_STATUSES,
+    REPLY_STATUSES,
     VALID_OFFER_TYPES,
     VALID_STATUSES,
     delete_lead,
@@ -48,6 +60,25 @@ from src.db import (
     is_hot_lead,
     list_leads,
     update_lead,
+)
+from src.messaging import (
+    DEFAULT_FOLLOWUP_VALUE,
+    DEFAULT_OFFER_ASSETS,
+    DEFAULT_OFFER_PROBLEMS,
+    DEFAULT_TEMPLATES,
+    GUARANTEE_LABELS,
+    GUARANTEE_NOTE,
+    GUARANTEE_TYPES,
+    build_followup_message,
+    build_opage_message,
+    format_guarantee,
+    has_llm_key,
+    has_outcome_guarantee,
+    is_x_warm,
+    message_warnings,
+    polish_wording,
+    suggestions_from_lead,
+    word_count_info,
 )
 from src.seed import seed_sample_data
 
@@ -313,6 +344,12 @@ def _parse_date_safe(val: str | None) -> dt.date | None:
         return None
 
 
+def _init_state(key: str, value) -> None:
+    """Seed a widget's session state once, without overriding user edits."""
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+
 cfg = load_config()
 db_cfg = cfg["database"]
 goal_cfg = cfg["goal"]
@@ -330,6 +367,12 @@ init_db(DB_PATH)
 leads = list_leads(DB_PATH)
 sample_count = sum(1 for l in leads if l.get("is_sample"))
 m = compute_goal_metrics(leads, goal_cfg)
+
+# Editable outreach/message settings (safe defaults from config.yaml).
+outreach_cfg = cfg.get("outreach", {}) or {}
+msg_templates = {**DEFAULT_TEMPLATES, **(outreach_cfg.get("templates") or {})}
+followup_days = int(outreach_cfg.get("followup_days", 5) or 5)
+x_dm_soft_cap = int(outreach_cfg.get("daily_x_dm_soft_cap", 25) or 25)
 
 # --- Studio Command Bar ---
 st.markdown(
@@ -382,19 +425,19 @@ with st.expander("⚙️ Funnel assumptions", expanded=False):
             value=float(cur_defaults.get("avg_deal_size", 400.0)),
         )
         in_reply_pct = fa2.number_input(
-            "Reply Rate (%)",
+            "Positive Reply Rate (%)",
             min_value=1.0,
             max_value=100.0,
             step=1.0,
-            value=round(float(cur_defaults.get("reply_rate", 0.15)) * 100.0, 1),
+            value=round(float(cur_defaults.get("reply_rate", 0.06)) * 100.0, 1),
         )
         in_r2d_pct = fa3.number_input(
-            "Reply-to-Deal Rate (%)",
+            "Positive → Deal Rate (%)",
             min_value=1.0,
             max_value=100.0,
             step=1.0,
             value=round(
-                float(cur_defaults.get("reply_to_deal_rate", cur_defaults.get("win_rate", 0.25))) * 100.0,
+                float(cur_defaults.get("reply_to_deal_rate", cur_defaults.get("win_rate", 0.30))) * 100.0,
                 1,
             ),
         )
@@ -409,10 +452,89 @@ with st.expander("⚙️ Funnel assumptions", expanded=False):
 
     st.caption(
         f"Active rates: Avg Deal **${m['eff_avg_deal']:,.0f}** ({m['avg_deal_source']}) · "
-        f"Reply **{m['eff_reply_rate']*100:.1f}%** ({m['reply_rate_source']}) · "
-        f"Reply-to-Deal **{m['eff_reply_to_deal_rate']*100:.1f}%** ({m['reply_to_deal_source']})"
+        f"Positive reply **{m['eff_reply_rate']*100:.1f}%** ({m['reply_rate_source']}) · "
+        f"Positive-to-deal **{m['eff_reply_to_deal_rate']*100:.1f}%** ({m['reply_to_deal_source']})"
     )
-    st.caption(f"Formula: {m['outreach_formula_caption']}")
+
+# Shared funnel formula + example shown in BOTH views.
+st.caption(f"**{m['funnel_formula_plain']}**")
+st.caption(f"Example: {m['funnel_example']} · {m['warm_note']}")
+
+# Collapsible Message / Outreach settings (persisted to config.yaml)
+with st.expander("✉️ Message settings & safety limits", expanded=False):
+    st.caption(
+        "Offer defaults and templates below are editable. Prefilled inputs are only "
+        "SUGGESTIONS — review every message before copying. Nothing is auto-sent."
+    )
+    with st.form("message_settings_form"):
+        st.markdown("**Offer-specific default phrasing**")
+        edit_problems = {}
+        edit_assets = {}
+        for offer in VALID_OFFER_TYPES:
+            p_key = f"ms_prob_{offer.replace(' ', '_')}"
+            a_key = f"ms_asset_{offer.replace(' ', '_')}"
+            edit_problems[offer] = st.text_input(
+                f"{offer} · problem/opportunity",
+                value=str(
+                    (outreach_cfg.get("offer_problems") or {}).get(offer)
+                    or DEFAULT_OFFER_PROBLEMS.get(offer, "")
+                ),
+                key=p_key,
+            )
+            edit_assets[offer] = st.text_input(
+                f"{offer} · free asset",
+                value=str(
+                    (outreach_cfg.get("offer_assets") or {}).get(offer)
+                    or DEFAULT_OFFER_ASSETS.get(offer, "")
+                ),
+                key=a_key,
+            )
+
+        st.markdown("**Platform templates**")
+        st.caption("Available fields: {name}, {observation}, {problem}, {asset}, {guarantee} (and {new_value} for follow-up).")
+        edit_templates = {}
+        for tkey in ("X", "YouTube", "followup"):
+            edit_templates[tkey] = st.text_area(
+                f"{tkey} template",
+                value=str(msg_templates.get(tkey) or DEFAULT_TEMPLATES[tkey]),
+                height=70,
+                key=f"ms_tpl_{tkey}",
+            )
+
+        st.markdown("**Outreach safety**")
+        ms1, ms2 = st.columns(2)
+        edit_followup_days = ms1.number_input(
+            "Follow-up after (days)", min_value=4, max_value=7, step=1,
+            value=followup_days,
+        )
+        edit_soft_cap = ms2.number_input(
+            "Soft cap: new X DMs/day", min_value=1, max_value=200, step=1,
+            value=x_dm_soft_cap,
+        )
+        edit_followup_value = st.text_input(
+            "Default follow-up new value",
+            value=str((outreach_cfg.get("followup_values") or {}).get("default") or DEFAULT_FOLLOWUP_VALUE),
+        )
+
+        ms_save = st.form_submit_button("💾 Save message settings", type="primary")
+        ms_reset = st.form_submit_button("↩️ Reset to defaults")
+        if ms_save:
+            save_outreach_settings(
+                {
+                    "followup_days": int(edit_followup_days),
+                    "daily_x_dm_soft_cap": int(edit_soft_cap),
+                    "offer_problems": edit_problems,
+                    "offer_assets": edit_assets,
+                    "followup_values": {"default": edit_followup_value},
+                    "templates": edit_templates,
+                }
+            )
+            st.success("Message settings saved.")
+            st.rerun()
+        if ms_reset:
+            reset_outreach_settings()
+            st.success("Message settings reset to safe defaults.")
+            st.rerun()
 
 if m["is_getting_started"]:
     st.info(
@@ -455,9 +577,38 @@ if studio_mode.startswith("⚡"):
     st.progress(today_pct)
     st.caption(
         f"Formula: {m['outreach_formula_caption']} · "
-        f"Reply {m['eff_reply_rate']*100:.0f}% ({m['reply_rate_source']}) · "
-        f"Reply-to-deal {m['eff_reply_to_deal_rate']*100:.0f}% ({m['reply_to_deal_source']})"
+        f"Positive reply {m['eff_reply_rate']*100:.0f}% ({m['reply_rate_source']}) · "
+        f"Positive-to-deal {m['eff_reply_to_deal_rate']*100:.0f}% ({m['reply_to_deal_source']})"
     )
+    st.caption(f"**{m['funnel_formula_plain']}** · Example: {m['funnel_example']}")
+    st.caption(m["warm_note"])
+
+    # Gentle spacing reminder + daily soft cap (editable in Message settings).
+    x_contacted_today = sum(
+        1
+        for l in leads
+        if str(l.get("platform") or "").lower() in ("x", "twitter")
+        and _parse_date_safe(l.get("date_contacted")) == dt.date.today()
+    )
+    st.caption(
+        f"🛡️ Spacing reminder: keep it human — aim for at most **{x_dm_soft_cap} new X DMs/day** "
+        f"(today: {x_contacted_today}). Space sends out; never bulk-send."
+    )
+
+    # Daily Outreach warm-up queue: X leads that still need public interactions.
+    with st.expander(f"🔥 X Warm-up queue", expanded=False):
+        x_leads = [l for l in leads if str(l.get("platform") or "").lower() in ("x", "twitter")]
+        cold_x = [l for l in x_leads if not is_x_warm(l)[0] and l.get("status") in ("new", "contacted")]
+        if not cold_x:
+            st.success("No X leads waiting on warm-up.")
+        else:
+            st.caption("Warm up with public replies before the first DM. Open a lead to log interactions.")
+            for wl in cold_x[:25]:
+                is_warm, inter, days = is_x_warm(wl)
+                st.markdown(
+                    f"- **{html.escape(str(wl['name_handle']))}** — {inter} interactions over {days} day(s) · "
+                    f"{'Warm' if is_warm else 'Cold - warm up first'}"
+                )
 else:
     col_hero_l, col_hero_r = st.columns([1.55, 1], gap="medium")
 
@@ -785,48 +936,176 @@ with tab_leads:
                     if lead_row.get("reason"):
                         st.caption(f"**Why:** {lead_row['reason']}")
 
-                    opener_text = lead_row.get("suggested_opening_line") or "(none)"
-                    st.markdown("**Opening Line:**")
-                    st.markdown(
-                        f'<div class="opener-wrap">{html.escape(opener_text)}</div>'
-                        f'<div class="opener-meta">{len(opener_text)} characters</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                    # Real clipboard copy button with visible "Copied!" confirmation
-                    opener_js = json.dumps(opener_text)
-                    components.html(
-                        f"""
-                        <div style="display:flex;align-items:center;gap:10px;font-family:sans-serif;">
-                          <button id="copyBtn" onclick="navigator.clipboard.writeText({opener_js}).then(() => {{
-                            document.getElementById('copyStatus').textContent = '✓ Copied!';
-                            setTimeout(() => document.getElementById('copyStatus').textContent = '', 2500);
-                          }});" style="background:#00D632;color:#031507;border:none;border-radius:999px;padding:6px 14px;font-weight:700;font-size:12px;cursor:pointer;">
-                            📋 Copy Opening Line
-                          </button>
-                          <span id="copyStatus" style="color:#00D632;font-size:12px;font-weight:600;"></span>
-                        </div>
-                        """,
-                        height=38,
-                    )
-
+                    # ---- O.P.A.G.E. first-message builder ----
                     today_date = dt.date.today()
                     today_iso = today_date.isoformat()
-                    followup_3d_iso = (today_date + dt.timedelta(days=3)).isoformat()
+                    follow_due_iso = (today_date + dt.timedelta(days=followup_days)).isoformat()
 
-                    if st.button("📋 Copy & Mark Contacted", key=f"qcc_{sel_id}", type="primary", use_container_width=True):
+                    is_x_lead = str(lead_row.get("platform") or "").lower() in ("x", "twitter")
+                    sugg = suggestions_from_lead(lead_row, outreach_cfg)
+
+                    skeys = {
+                        "observation": f"obs_{sel_id}",
+                        "problem": f"prob_{sel_id}",
+                        "asset": f"asset_{sel_id}",
+                        "guarantee_type": f"gt_{sel_id}",
+                        "guarantee_days": f"gd_{sel_id}",
+                        "guarantee_discount_pct": f"gdisc_{sel_id}",
+                        "guarantee_revisions": f"gr_{sel_id}",
+                        "custom_guarantee": f"gcust_{sel_id}",
+                        "followup_new_value": f"fnv_{sel_id}",
+                    }
+                    _init_state(skeys["observation"], lead_row.get("observation_text") or sugg["observation"])
+                    _init_state(skeys["problem"], lead_row.get("problem_text") or sugg["problem"])
+                    _init_state(skeys["asset"], lead_row.get("asset_text") or sugg["asset"])
+                    _init_state(skeys["guarantee_type"], lead_row.get("guarantee_type") or "pay_after_approval")
+                    _init_state(skeys["guarantee_days"], int(lead_row.get("guarantee_days") or 5))
+                    _init_state(skeys["guarantee_discount_pct"], int(lead_row.get("guarantee_discount_pct") or 20))
+                    _init_state(skeys["guarantee_revisions"], int(lead_row.get("guarantee_revisions") or 3))
+                    _init_state(skeys["custom_guarantee"], lead_row.get("custom_guarantee_text") or "")
+                    _init_state(skeys["followup_new_value"], lead_row.get("followup_new_value") or sugg["followup_new_value"])
+
+                    with st.expander("💡 SUGGESTIONS (review before copying)", expanded=False):
+                        st.caption(
+                            "Prefilled from your notes / Why / offer type. Suggestions only — "
+                            "no facts are invented. Edit before copying."
+                        )
+                        st.markdown(f"**Observation:** {html.escape(sugg['observation'] or '(none)')}")
+                        st.markdown(f"**Problem:** {html.escape(sugg['problem'])}")
+                        st.markdown(f"**Asset:** {html.escape(sugg['asset'])}")
+                        st.markdown(f"**Follow-up value:** {html.escape(sugg['followup_new_value'])}")
+
+                    st.markdown("**O.P.A.G.E. first message**")
+                    observation = st.text_area("O · Observation (specific, from their post)", key=skeys["observation"], height=70)
+                    problem = st.text_area("P · Problem / opportunity", key=skeys["problem"], height=60)
+                    asset = st.text_area("A · Free asset (one, matched)", key=skeys["asset"], height=60)
+
+                    gt = st.selectbox(
+                        "G · Guarantee",
+                        GUARANTEE_TYPES,
+                        format_func=lambda x: GUARANTEE_LABELS[x],
+                        key=skeys["guarantee_type"],
+                    )
+                    gp1, gp2, gp3 = st.columns(3)
+                    gd = gp1.number_input("Delivery days (N)", min_value=1, max_value=90, step=1, key=skeys["guarantee_days"])
+                    gdisc = gp2.number_input("Late discount % (X)", min_value=1, max_value=100, step=1, key=skeys["guarantee_discount_pct"])
+                    gr = gp3.number_input("Revision rounds (N)", min_value=1, max_value=20, step=1, key=skeys["guarantee_revisions"])
+                    gcust = st.text_input("Custom guarantee (optional)", key=skeys["custom_guarantee"])
+                    st.caption(GUARANTEE_NOTE)
+                    if has_outcome_guarantee(gcust):
+                        st.error(
+                            "This guarantees an outcome you can't control. Use a delivery, "
+                            "approval, revision or fit guarantee instead."
+                        )
+                    st.text_input("Follow-up new value (for the one follow-up)", key=skeys["followup_new_value"])
+
+                    guarantee_line = format_guarantee(gt, gd, gdisc, gr, gcust)
+                    message = build_opage_message(
+                        platform=lead_row["platform"],
+                        name_handle=lead_row["name_handle"],
+                        observation=observation,
+                        problem=problem,
+                        asset=asset,
+                        guarantee_type=gt,
+                        guarantee_days=gd,
+                        guarantee_discount_pct=gdisc,
+                        guarantee_revisions=gr,
+                        custom_guarantee=gcust,
+                        templates=msg_templates,
+                    )
+                    wc, wc_status = word_count_info(message)
+                    warnings = message_warnings(message, lead_row["platform"], gcust)
+                    can_copy = bool((observation or "").strip())
+
+                    wc_color = {"green": "#00D632", "amber": "#F59E0B", "red": "#FF1A1A"}[wc_status]
+                    st.markdown(
+                        f'<div style="display:flex;justify-content:space-between;align-items:center;margin:0.4rem 0;">'
+                        f'<span style="font-size:0.72rem;color:rgba(255,255,255,0.6);">Full message (scroll if long)</span>'
+                        f'<span style="font-family:JetBrains Mono, monospace;font-size:0.72rem;font-weight:700;color:{wc_color};">{wc} words · {wc_status}</span>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(
+                        f'<div class="opener-wrap" style="max-height:260px;overflow-y:auto;">{html.escape(message)}</div>',
+                        unsafe_allow_html=True,
+                    )
+                    for w in warnings:
+                        st.warning(w)
+                    if not can_copy:
+                        st.warning("Add a specific observation before copying.")
+
+                    # Optional AI polish — only when a key is already configured.
+                    polished = st.session_state.get(f"polished_{sel_id}")
+                    if has_llm_key():
+                        if st.button("✨ Polish wording", key=f"pol_{sel_id}", use_container_width=True):
+                            polished_new, ok = polish_wording(message, guarantee_line)
+                            if ok:
+                                st.session_state[f"polished_{sel_id}"] = polished_new
+                                st.success("Polished (guarantee unchanged).")
+                                st.rerun()
+                            else:
+                                st.warning("Polish unavailable or it would change the guarantee — original kept.")
+                        if polished:
+                            c_or, c_po = st.columns(2)
+                            with c_or:
+                                st.markdown("**Original**")
+                                st.markdown(
+                                    f'<div class="opener-wrap" style="max-height:220px;overflow-y:auto;">{html.escape(message)}</div>',
+                                    unsafe_allow_html=True,
+                                )
+                            with c_po:
+                                st.markdown("**Polished**")
+                                st.markdown(
+                                    f'<div class="opener-wrap" style="max-height:220px;overflow-y:auto;">{html.escape(polished)}</div>',
+                                    unsafe_allow_html=True,
+                                )
+                            use_polished = st.checkbox("Use polished wording when copying", key=f"usepol_{sel_id}", value=False)
+                        else:
+                            use_polished = False
+                    else:
+                        use_polished = False
+
+                    final_msg = polished if (use_polished and polished) else message
+                    final_wc = word_count_info(final_msg)[0]
+
+                    def _save_message_fields():
+                        update_lead(
+                            DB_PATH,
+                            sel_id,
+                            {
+                                "observation_text": st.session_state[skeys["observation"]],
+                                "problem_text": st.session_state[skeys["problem"]],
+                                "asset_text": st.session_state[skeys["asset"]],
+                                "custom_guarantee_text": st.session_state[skeys["custom_guarantee"]],
+                                "guarantee_type": st.session_state[skeys["guarantee_type"]],
+                                "guarantee_days": st.session_state[skeys["guarantee_days"]],
+                                "guarantee_discount_pct": st.session_state[skeys["guarantee_discount_pct"]],
+                                "guarantee_revisions": st.session_state[skeys["guarantee_revisions"]],
+                                "followup_new_value": st.session_state[skeys["followup_new_value"]],
+                                "message_word_count": final_wc,
+                            },
+                        )
+                        export_csv(DB_PATH, CSV_PATH)
+
+                    cb1, cb2 = st.columns(2)
+                    if cb1.button("📋 Copy message", key=f"cm_{sel_id}", disabled=not can_copy, use_container_width=True):
+                        st.session_state["pending_copy_text"] = final_msg
+                        st.session_state["pending_copy_msg"] = "Copied!"
+                        st.rerun()
+                    if cb2.button("📋 Copy & mark contacted", key=f"cmc_{sel_id}", type="primary", disabled=not can_copy, use_container_width=True):
+                        _save_message_fields()
                         update_lead(
                             DB_PATH,
                             sel_id,
                             {
                                 "status": "contacted",
                                 "date_contacted": lead_row.get("date_contacted") or today_iso,
-                                "follow_up_date": lead_row.get("follow_up_date") or followup_3d_iso,
+                                "follow_up_date": lead_row.get("follow_up_date") or follow_due_iso,
                             },
                         )
                         export_csv(DB_PATH, CSV_PATH)
-                        st.session_state["pending_copy_text"] = opener_text
-                        st.session_state["pending_copy_msg"] = f"Copied opening line & marked #{sel_id} contacted (follow-up {followup_3d_iso})."
+                        st.session_state["pending_copy_text"] = final_msg
+                        st.session_state["pending_copy_msg"] = f"Copied & marked #{sel_id} contacted (follow-up {follow_due_iso})."
                         st.rerun()
 
                     if st.session_state.get("pending_copy_msg"):
@@ -837,28 +1116,83 @@ with tab_leads:
                             height=0,
                         )
 
-                    # One-click quick status buttons
-                    qa1, qa2, qa3 = st.columns(3)
-                    if qa1.button("✉️ Contacted", key=f"qc_{sel_id}", use_container_width=True):
-                        update_lead(
-                            DB_PATH,
-                            sel_id,
-                            {
-                                "status": "contacted",
-                                "date_contacted": lead_row.get("date_contacted") or today_iso,
-                                "follow_up_date": lead_row.get("follow_up_date") or followup_3d_iso,
-                            },
+                    if st.button("💾 Save message inputs", key=f"svmsg_{sel_id}", use_container_width=True):
+                        _save_message_fields()
+                        st.success("Message inputs saved.")
+                        st.rerun()
+
+                    # ---- X warm-up tracker ----
+                    if is_x_lead:
+                        st.markdown("#### 🔥 X Warm-up Tracker")
+                        is_warm, inter_count, days_elapsed = is_x_warm(lead_row)
+                        st.markdown(
+                            f"**Warm-up: {inter_count} public replies** · "
+                            + ("Warm" if is_warm else "Cold - warm up first")
                         )
-                        export_csv(DB_PATH, CSV_PATH)
-                        st.rerun()
-                    if qa2.button("💬 Replied", key=f"qr_{sel_id}", use_container_width=True):
-                        update_lead(DB_PATH, sel_id, {"status": "replied", "date_contacted": lead_row.get("date_contacted") or today_iso})
-                        export_csv(DB_PATH, CSV_PATH)
-                        st.rerun()
-                    if qa3.button("🏆 Won", key=f"qw_{sel_id}", use_container_width=True):
-                        update_lead(DB_PATH, sel_id, {"status": "won", "date_contacted": lead_row.get("date_contacted") or today_iso})
-                        export_csv(DB_PATH, CSV_PATH)
-                        st.rerun()
+                        if not is_warm:
+                            st.warning("This lead hasn't seen you yet. Warm-up replies usually lift replies a lot.")
+                        if st.button("＋ Add warm-up reply", key=f"wua_{sel_id}", use_container_width=True):
+                            update_lead(
+                                DB_PATH,
+                                sel_id,
+                                {
+                                    "warmup_replies_count": int(lead_row.get("warmup_replies_count") or 0) + 1,
+                                    "warmup_started_at": lead_row.get("warmup_started_at") or today_iso,
+                                    "last_warmup_at": dt.datetime.now().isoformat(timespec="seconds"),
+                                },
+                            )
+                            st.rerun()
+
+                        def _flag_changed(field, skey):
+                            update_lead(
+                                DB_PATH,
+                                sel_id,
+                                {
+                                    field: 1 if st.session_state[skey] else 0,
+                                    "warmup_started_at": lead_row.get("warmup_started_at") or today_iso,
+                                    "last_warmup_at": dt.datetime.now().isoformat(timespec="seconds"),
+                                },
+                            )
+
+                        wu1, wu2, wu3 = st.columns(3)
+                        wu1.checkbox(
+                            "👍 Liked", value=bool(lead_row.get("warmup_liked")),
+                            key=f"wul_{sel_id}", on_change=_flag_changed,
+                            args=("warmup_liked", f"wul_{sel_id}"),
+                        )
+                        wu2.checkbox(
+                            "💬 Replied", value=bool(lead_row.get("warmup_replied")),
+                            key=f"wur_{sel_id}", on_change=_flag_changed,
+                            args=("warmup_replied", f"wur_{sel_id}"),
+                        )
+                        wu3.checkbox(
+                            "🔁 Quote-posted", value=bool(lead_row.get("warmup_quote_posted")),
+                            key=f"wuq_{sel_id}", on_change=_flag_changed,
+                            args=("warmup_quote_posted", f"wuq_{sel_id}"),
+                        )
+
+                    # ---- Reply quality buttons ----
+                    st.markdown("**Mark reply**")
+                    reply_btns = [
+                        ("😊 Interested", "replied - interested"),
+                        ("⏳ Not now", "replied - not now"),
+                        ("🚫 No thanks", "replied - no thanks"),
+                        ("❓ Question", "replied - question"),
+                    ]
+                    rb_cols = st.columns(4)
+                    for col, (label, status_val) in zip(rb_cols, reply_btns):
+                        if col.button(
+                            label,
+                            key=f"rep_{status_val.replace(' ', '_')}_{sel_id}",
+                            use_container_width=True,
+                        ):
+                            update_lead(
+                                DB_PATH,
+                                sel_id,
+                                {"status": status_val, "date_contacted": lead_row.get("date_contacted") or today_iso},
+                            )
+                            export_csv(DB_PATH, CSV_PATH)
+                            st.rerun()
 
                     with st.form(f"edit_lead_{sel_id}"):
                         e1, e2 = st.columns(2)
@@ -924,10 +1258,14 @@ with tab_pipeline:
     stage_colors = {
         "new": "#38BDF8",
         "contacted": "#A78BFA",
-        "replied": "#F5C518",
+        "replied - interested": "#00D632",
+        "replied - not now": "#F59E0B",
+        "replied - no thanks": "#6B7280",
+        "replied - question": "#F5C518",
         "negotiating": "#FF1A1A",
         "won": "#00D632",
         "lost": "#6B7280",
+        "closed - no reply": "#6B7280",
     }
     cols = st.columns(3)
     for idx, status in enumerate(VALID_STATUSES):
@@ -949,46 +1287,138 @@ with tab_pipeline:
 
 with tab_followup:
     today = dt.date.today()
-    three_days_ago = today - dt.timedelta(days=3)
     due_leads = []
     for l in leads:
-        if l.get("status") in ("won", "lost"):
+        if l.get("status") in ("won", "lost", "negotiating", "closed - no reply"):
             continue
-        f_date = _parse_date_safe(l.get("follow_up_date"))
+        if l.get("followup_sent_date"):
+            continue  # exactly one follow-up per lead
         c_date = _parse_date_safe(l.get("date_contacted"))
-        is_due_date = f_date is not None and f_date <= today
-        is_stale_contact = l.get("status") == "contacted" and c_date is not None and c_date <= three_days_ago
-        if is_due_date or is_stale_contact:
+        f_date = _parse_date_safe(l.get("follow_up_date"))
+        is_due = bool(c_date and (today - c_date).days >= followup_days)
+        is_due_date = bool(f_date and f_date <= today)
+        if is_due or is_due_date:
             due_leads.append(l)
 
-    st.markdown(f"**{len(due_leads)} lead(s) need follow-up today**")
+    st.markdown(f"**{len(due_leads)} lead(s) need a follow-up today**")
+    st.caption(
+        f"One value-add follow-up per lead, {followup_days} days after contact "
+        "(editable in Message settings). Move on if there's no reply."
+    )
+
+    if st.session_state.get("fu_copy_msg"):
+        st.success(st.session_state.pop("fu_copy_msg"))
+        fu_txt = json.dumps(st.session_state.pop("fu_copy_text", ""))
+        components.html(
+            f"<script>if (navigator.clipboard) {{ navigator.clipboard.writeText({fu_txt}).catch(() => {{}}); }}</script>",
+            height=0,
+        )
+
     if not due_leads:
         st.success("You're all caught up on follow-ups!")
     else:
         for dl in due_leads:
-            st.markdown(
-                f"""
-                <div class="lead-glass">
-                    <div class="lg-top">
-                        <div>
-                            <span class="lg-name">{html.escape(str(dl['name_handle']))}</span>
-                            <span class="lg-meta">{html.escape(str(dl['platform']))} · {html.escape(str(dl['status']))}</span>
+            did = int(dl["id"])
+            with st.container(border=True):
+                st.markdown(
+                    f"""
+                    <div class="lead-glass">
+                        <div class="lg-top">
+                            <div>
+                                <span class="lg-name">{html.escape(str(dl['name_handle']))}</span>
+                                <span class="lg-meta">{html.escape(str(dl['platform']))} · {html.escape(str(dl['status']))}</span>
+                            </div>
+                            <div class="lg-badge">Due: {html.escape(str(dl.get('follow_up_date') or 'contacted'))}</div>
                         </div>
-                        <div class="lg-badge">Due: {html.escape(str(dl.get('follow_up_date') or '3+ days no reply'))}</div>
+                        <div class="lg-reason">{html.escape(str(dl.get('notes') or ''))}</div>
                     </div>
-                    <div class="lg-reason">{html.escape(str(dl.get('notes') or ''))}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            st.markdown(f"[Open Profile / Post]({dl['link']})")
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.markdown(f"[Open Profile / Post]({dl['link']})")
+
+                fk = f"fu_val_{did}"
+                _init_state(fk, dl.get("followup_new_value") or "")
+                new_value = st.text_input("New value to add (required)", key=fk)
+                preview = build_followup_message(
+                    name_handle=dl["name_handle"],
+                    new_value=(new_value or "").strip() or "{new_value}",
+                    templates=msg_templates,
+                )
+                st.markdown(
+                    f'<div class="opener-wrap" style="max-height:160px;overflow-y:auto;">{html.escape(preview)}</div>',
+                    unsafe_allow_html=True,
+                )
+                fc1, fc2 = st.columns(2)
+                if fc1.button(
+                    "📋 Copy follow-up & mark sent",
+                    key=f"fusend_{did}",
+                    type="primary",
+                    disabled=not (new_value or "").strip(),
+                    use_container_width=True,
+                ):
+                    update_lead(
+                        DB_PATH,
+                        did,
+                        {
+                            "followup_new_value": new_value.strip(),
+                            "followup_sent_date": today.isoformat(),
+                        },
+                    )
+                    export_csv(DB_PATH, CSV_PATH)
+                    st.session_state["fu_copy_text"] = preview
+                    st.session_state["fu_copy_msg"] = f"Follow-up copied & marked sent for #{did}."
+                    st.rerun()
+                if fc2.button("🚫 Skip", key=f"fuskip_{did}", use_container_width=True):
+                    update_lead(DB_PATH, did, {"followup_sent_date": today.isoformat()})
+                    export_csv(DB_PATH, CSV_PATH)
+                    st.rerun()
+
+    # After a follow-up is sent: suggest moving on, unless they replied (override).
+    sent_awaiting = [
+        l
+        for l in leads
+        if l.get("followup_sent_date")
+        and l.get("status") in ("contacted", "replied - question")
+    ]
+    if sent_awaiting:
+        st.markdown("#### Awaiting reply after follow-up")
+        st.caption("No reply? Move on — status defaults to 'closed - no reply' unless you override it.")
+        for dl in sent_awaiting:
+            did = int(dl["id"])
+            mo1, mo2 = st.columns([2, 1])
+            with mo1:
+                override = st.selectbox(
+                    f"Status · {dl['name_handle']}",
+                    [
+                        "closed - no reply",
+                        "replied - interested",
+                        "replied - not now",
+                        "replied - no thanks",
+                        "replied - question",
+                        "contacted",
+                    ],
+                    key=f"fumove_{did}",
+                )
+            with mo2:
+                if st.button("Move on", key=f"fumovebtn_{did}", use_container_width=True):
+                    update_lead(DB_PATH, did, {"status": override})
+                    export_csv(DB_PATH, CSV_PATH)
+                    st.rerun()
 
 with tab_stats:
-    s1, s2, s3, s4 = st.columns(4)
+    s1, s2, s3 = st.columns(3)
     s1.metric("Leads Found", m["n_found"])
-    s2.metric("Contacted", m["n_contacted"])
-    s3.metric("Replied", m["n_replied"], f"{m['real_reply_rate']*100:.1f}% reply rate")
-    s4.metric("Won", m["n_won"], f"{m['real_win_rate']*100:.1f}% win rate")
+    s2.metric("Sent / Contacted", m["n_contacted"])
+    s3.metric("All Replies", m["n_replied"], f"{m['real_reply_rate']*100:.1f}% reply rate")
+    p1, p2, p3 = st.columns(3)
+    p1.metric(
+        "Positive Replies",
+        m["n_positive"],
+        f"{m['real_positive_reply_rate']*100:.1f}% positive reply rate",
+    )
+    p2.metric("Positive → Deal", f"{m['real_reply_to_deal_rate']*100:.1f}%")
+    p3.metric("Deals Won", m["n_won"], f"{m['real_win_rate']*100:.1f}% win rate")
 
     st.metric("Outstanding Payments (Won Deal Value − Paid)", f"${m['outstanding_payments']:,.0f}")
 
@@ -1010,31 +1440,51 @@ with tab_perf:
     if not leads:
         st.write("No data yet.")
     else:
+        quality = compute_reply_quality(leads)
+
+        def _qtable(title, key):
+            st.markdown(f"#### {title}")
+            frame = quality[key]
+            if frame.empty:
+                st.caption("No leads in this breakdown yet.")
+            else:
+                st.dataframe(frame, use_container_width=True, hide_index=True)
+
+        q1, q2 = st.columns(2, gap="medium")
+        with q1:
+            _qtable("By Platform (sent / replies / positive)", "by_platform")
+        with q2:
+            _qtable("By Offer Type", "by_offer_type")
+
+        q3, q4 = st.columns(2, gap="medium")
+        with q3:
+            _qtable("By Guarantee Type", "by_guarantee_type")
+        with q4:
+            _qtable("By Message Length Bucket", "by_length_bucket")
+
+        _qtable("Warm vs Cold (X)", "by_warm_cold")
+
+        st.markdown("#### 🏆 What's Working")
+        if quality["whats_working"].empty:
+            st.caption(
+                "Hidden until a group has at least 10 sends. Log more outreach to unlock "
+                "this table (sorted by positive reply rate)."
+            )
+        else:
+            st.caption("Groups with 10+ sends, sorted by positive reply rate.")
+            st.dataframe(quality["whats_working"], use_container_width=True, hide_index=True)
+
+        # Source query (legacy view) + persona performance.
         df_p = pd.DataFrame(leads)
-        df_p["is_contacted"] = df_p["status"].isin(["contacted", "replied", "negotiating", "won", "lost"]).astype(int)
-        df_p["is_replied"] = df_p["status"].isin(["replied", "negotiating", "won"]).astype(int)
-        df_p["is_won"] = (df_p["status"] == "won").astype(int)
-
-        p1, p2 = st.columns(2, gap="medium")
-        with p1:
-            st.markdown("#### By Platform")
-            plat_perf = (
-                df_p.groupby("platform", dropna=False)
-                .agg(Leads=("id", "count"), Contacted=("is_contacted", "sum"), Replies=("is_replied", "sum"), Wins=("is_won", "sum"), Revenue=("amount_paid", "sum"))
-                .reset_index()
-            )
-            st.dataframe(plat_perf, use_container_width=True, hide_index=True)
-
-        with p2:
-            st.markdown("#### By Source Query")
-            df_p["source_query"] = df_p["source_query"].replace("", "(manual / unknown)")
-            query_perf = (
-                df_p.groupby("source_query", dropna=False)
-                .agg(Leads=("id", "count"), Contacted=("is_contacted", "sum"), Replies=("is_replied", "sum"), Wins=("is_won", "sum"), Revenue=("amount_paid", "sum"))
-                .sort_values(["Wins", "Replies", "Leads"], ascending=False)
-                .reset_index()
-            )
-            st.dataframe(query_perf, use_container_width=True, hide_index=True)
+        df_p["source_query"] = df_p["source_query"].replace("", "(manual / unknown)")
+        query_perf = (
+            df_p.groupby("source_query", dropna=False)
+            .agg(Leads=("id", "count"), Revenue=("amount_paid", "sum"))
+            .sort_values(["Revenue", "Leads"], ascending=False)
+            .reset_index()
+        )
+        st.markdown("#### By Source Query")
+        st.dataframe(query_perf, use_container_width=True, hide_index=True)
 
         pp = compute_persona_performance(leads)
         pp1, pp2 = st.columns(2, gap="medium")

@@ -1,61 +1,66 @@
 goal:
   amount: 14000
   currency: USD
-  deadline: "2027-08-31"
-  milestones: [1000, 3000, 5000, 7000, 10000, 14000]
+  deadline: '2027-08-31'
+  milestones:
+  - 1000
+  - 3000
+  - 5000
+  - 7000
+  - 10000
+  - 14000
   behind_pace_warning_pct: 15
   defaults:
-    reply_rate: 0.15
-    reply_to_deal_rate: 0.25
+    reply_rate: 0.06
+    reply_to_deal_rate: 0.3
     avg_deal_size: 400
-
+outreach:
+  followup_days: 5
+  daily_x_dm_soft_cap: 25
 search:
   lookback_days: 7
   max_results_per_query: 10
-  # Keep request volume low with random delays (Agent Reach recommends >= 10s per platform)
   min_delay_seconds: 10
   max_delay_seconds: 18
   x_queries:
-    - "need a video editor"
-    - "looking for a video editor"
-    - "hiring video editor"
-    - "need someone to edit"
-    - "need a clipper"
-    - "VSL editor"
-    - "need video editor"
-    - "video editor needed"
-    - "need a video editor for my youtube channel"
-    - "need an editor for my shorts"
-    - "need a video editor for my podcast"
+  - need a video editor
+  - looking for a video editor
+  - hiring video editor
+  - need someone to edit
+  - need a clipper
+  - VSL editor
+  - need video editor
+  - video editor needed
+  - need a video editor for my youtube channel
+  - need an editor for my shorts
+  - need a video editor for my podcast
   youtube_queries:
-    - "SaaS product demo"
-    - "online course creator"
-    - "coaching business youtube"
-    - "founder podcast"
-    - "business coaching podcast"
-    - "online course launch"
-    - "SaaS founder interview"
-    - "course creator podcast"
-
+  - SaaS product demo
+  - online course creator
+  - coaching business youtube
+  - founder podcast
+  - business coaching podcast
+  - online course launch
+  - SaaS founder interview
+  - course creator podcast
 filters:
   negative_terms:
-    - "for hire"
-    - "DM me for editing"
-    - "I'm an editor"
-    - "available for work"
-    - "open for commissions"
-    - "my rates"
+  - for hire
+  - DM me for editing
+  - I'm an editor
+  - available for work
+  - open for commissions
+  - my rates
   negative_budget_terms:
-    - "unpaid"
-    - "rev share only"
-    - "exposure"
-    - "test project for free"
-    - "$20"
-    - "$50"
-    - "looking for cheap"
+  - unpaid
+  - rev share only
+  - exposure
+  - test project for free
+  - $20
+  - $50
+  - looking for cheap
   exclude_retweets: true
   exclude_replies: true
-
 persona:
   min_budget_usd: 400
   x_min_followers: 3000
@@ -68,15 +73,13 @@ persona:
   yt_too_big_above: 500000
   company_min_employees: 3
   company_max_employees: 100
-
 scoring:
   min_notify_score: 7
   max_candidates_per_run: 40
   llm_delay_seconds: 4
-
 database:
-  path: "leads.db"
-  csv_export_path: "leads.csv"
-  backup_dir: "backups"
+  path: leads.db
+  csv_export_path: leads.csv
+  backup_dir: backups
   keep_backups: 7
-  cache_path: "cache/seen_posts.json"
+  cache_path: cache/seen_posts.json

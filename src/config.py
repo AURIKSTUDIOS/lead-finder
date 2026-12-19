@@ -66,3 +66,31 @@ def save_goal_defaults(
 
     with path.open("w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
+
+
+def save_outreach_settings(
+    settings: dict[str, Any],
+    config_path: str | Path | None = None,
+) -> None:
+    """Persist editable message templates / outreach settings to config.yaml."""
+    path = Path(config_path) if config_path else PROJECT_ROOT / "config.yaml"
+    with path.open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+
+    outreach = cfg.setdefault("outreach", {})
+    for key, value in settings.items():
+        if value is not None:
+            outreach[key] = value
+
+    with path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
+
+
+def reset_outreach_settings(config_path: str | Path | None = None) -> None:
+    """Restore the outreach section to its safe defaults."""
+    path = Path(config_path) if config_path else PROJECT_ROOT / "config.yaml"
+    with path.open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    cfg["outreach"] = {"followup_days": 5, "daily_x_dm_soft_cap": 25}
+    with path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)

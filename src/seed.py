@@ -242,7 +242,7 @@ def build_sample_leads() -> list[dict[str, Any]]:
             "reason": "Consistent sponsor-backed podcast with no short-form clip distribution.",
             "suggested_opening_line": "Your episode with the Notion PM had 3 killer soundbites—happy to send a sample 30s vertical cut if you'd like to test Shorts.",
             "source_query": "founder podcast",
-            "status": "replied",
+            "status": "replied - question",
             "date_contacted": _days_ago(3),
             "follow_up_date": _days_ahead(0),
             "offer_type": "social content",
